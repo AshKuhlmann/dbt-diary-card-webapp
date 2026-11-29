@@ -1,2 +1,45 @@
-# dbt-diary-card-webapp
-An implementation of the DBT diary card in a simple, friendly, and accessible web app for iOS.
+# DBT Diary Card
+
+A simple, friendly web app for filling out the DBT/ACT skills diary card on your iPhone. It takes about 2 minutes a day and can email the weekly card to your therapist automatically.
+
+- **Daily check-in in 5 taps:** feelings (0–6), your personal urges and targets, skills used, how the skills went (0–7), and optional notes.
+- **Forgot a day?** Tap any day in the week strip to fill it in late.
+- **Weekly card:** see it, save it as a PDF, share it, or email it.
+- **Auto-email (optional, free):** a tiny Google Apps Script in *your own* Google account emails the card (with a PDF) to your therapist the night before or the morning of each session. It can also email you a reminder if you haven't filled out the day.
+- **Private:** your data stays on your phone. If you turn on auto-email, it's also kept in your own Google account. Nothing goes anywhere else.
+- Works offline. No App Store and no Apple developer fee.
+
+## Put it on your iPhone
+
+1. Open the app's web address in **Safari**.
+2. Tap **Share** (the square with the arrow) → **Add to Home Screen** → **Add**.
+3. Open it from your Home Screen. It runs full-screen like a normal app.
+
+> Always open it from the Home Screen icon. iOS keeps Home Screen apps' data separate from Safari's.
+
+## Turn on auto-email (one time, ~5 minutes, easiest on a computer)
+
+1. In the app, go to **Settings → Copy setup code** (or copy all of [`apps-script/Code.gs`](apps-script/Code.gs)).
+2. Go to [script.google.com](https://script.google.com/home/projects/create) → **New project**. Delete the sample code and paste.
+3. Click **Save**. Choose `setup` in the function dropdown, then click **▶ Run** and allow access.
+   Google may warn that the app isn't verified. Click **Advanced → Go to (project)**. It's your own script.
+4. Click **Deploy → New deployment**. Click ⚙️ and choose **Web app**.
+   Set *Execute as* to **Me** and *Who has access* to **Anyone**. Click **Deploy** and copy the **Web app URL**.
+5. In the app's Settings, paste the URL and tap **Connect**. You'll get a test email.
+6. Fill in your therapist's email and session day. Then choose when to send: the night before at 8 PM, or the morning of at 7 AM.
+
+The script checks once an hour and sends the card for the 7 days before your session. It also BCCs you a copy (you can turn this off).
+
+## Reminders without email
+
+On your iPhone, open **Shortcuts → Automation → + → Time of Day** (e.g. 9 PM, daily, *Run Immediately*). Add the action **Open URLs** with this app's address.
+
+## Development
+
+Plain HTML/CSS/JS. There's no build step for the app.
+
+- `report.js` holds the shared skill list and the report builder. Both the app and the Apps Script use it.
+- `apps-script/server.gs` is the email helper. After editing it or `report.js`, run `./scripts/build-apps-script.sh` to regenerate `apps-script/Code.gs`.
+- To run locally: `python3 -m http.server` and open http://localhost:8000.
+
+Based on the BRTC Diary Card © 1999 Marsha M. Linehan, Ph.D. This is a personal tracking tool, not medical advice. In crisis in the US? Call or text **988**.
