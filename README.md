@@ -2,7 +2,8 @@
 
 A simple, friendly web app for filling out the DBT/ACT skills diary card on your iPhone. It takes about 2 minutes a day and can email the weekly card to your therapist automatically.
 
-- **Daily check-in in 5 taps:** feelings (0–6), your personal urges and targets, skills used, how the skills went (0–7), and optional notes.
+- **Daily check-in in 5 short steps:** feelings (0–6), your goals (urge 1–5 + did it yes/no), skills used, how the skills went (0–7), and optional notes.
+- **Goals are yours:** anything you're working on, like smoking less or reaching out to friends. Add them the first time you fill out a day, or in Settings.
 - **Forgot a day?** Tap any day in the week strip to fill it in late.
 - **Weekly card:** see it, save it as a PDF, share it, or email it.
 - **Auto-email (optional, free):** a tiny Google Apps Script in *your own* Google account emails the card (with a PDF) to your therapist the night before or the morning of each session. It can also email you a reminder if you haven't filled out the day.
