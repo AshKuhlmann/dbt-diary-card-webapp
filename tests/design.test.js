@@ -18,7 +18,7 @@ Deno.test('colors come only from design tokens', () => {
 
 Deno.test('dark mode defines the same tokens as light mode', () => {
   const [light, dark] = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => new Set([...m[1].matchAll(/(--[\w-]+):/g)].map((x) => x[1])));
-  const colorTokens = ['--bg', '--surface', '--fill', '--fill-press', '--ink', '--ink-2', '--ink-3', '--line', '--line-strong', '--accent', '--accent-ink', '--accent-soft', '--bar'];
+  const colorTokens = ['--bg', '--surface', '--fill', '--fill-press', '--ink', '--ink-2', '--ink-3', '--line', '--line-strong', '--accent', '--accent-ink', '--accent-soft', '--bar', '--m-mind', '--m-dt', '--m-ie', '--m-er', '--m-other'];
   for (const t of colorTokens) {
     assert(light.has(t), `light mode is missing ${t}`);
     assert(dark.has(t), `dark mode is missing ${t}`);
@@ -51,6 +51,7 @@ Deno.test('every icon used exists, and every icon defined is used', () => {
   const used = new Set([
     ...[...app.matchAll(/icon\('(\w+)'\)/g)].map((m) => m[1]),
     ...[...app.matchAll(/listItem\('[^']*', '(\w+)'/g)].map((m) => m[1]),
+    ...[...(app.match(/MODULE_ICON = \{([^}]*)\}/)[1]).matchAll(/'(\w+)'/g)].map((m) => m[1]),
   ]);
   for (const u of used) assert(defined.has(u), `icon('${u}') is not defined`);
   for (const d of defined) assert(used.has(d), `icon '${d}' is defined but never used`);

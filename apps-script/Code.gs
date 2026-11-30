@@ -322,11 +322,11 @@ var DiaryReport = (function () {
   ];
 
   var MODULES = [
-    { id: 'mind', label: 'Mindfulness' },
-    { id: 'dt', label: 'Distress Tolerance' },
-    { id: 'ie', label: 'Interpersonal Effectiveness' },
-    { id: 'er', label: 'Emotion Regulation' },
-    { id: 'other', label: 'Other' }
+    { id: 'mind', label: 'Mindfulness', short: 'Mindfulness', color: '#2f9a8a', desc: 'Be present and aware, without judging.' },
+    { id: 'dt', label: 'Distress Tolerance', short: 'Distress', color: '#c97a2c', desc: 'Get through hard moments without making them worse.' },
+    { id: 'ie', label: 'Interpersonal Effectiveness', short: 'Interpersonal', color: '#3f7fd6', desc: 'Ask for what you need and keep relationships healthy.' },
+    { id: 'er', label: 'Emotion Regulation', short: 'Emotions', color: '#d4577a', desc: 'Understand your emotions and lower their intensity.' },
+    { id: 'other', label: 'Other Skills', short: 'Other', color: '#8a63d2', desc: 'Balance opposites and find the middle path.' }
   ];
 
   var SKILLS = [
@@ -550,7 +550,7 @@ var DiaryReport = (function () {
       MODULES.forEach(function (mod) {
         var used = SKILLS.filter(function (sk) { return sk.m === mod.id && s.skillCounts[sk.n]; });
         if (!used.length) return;
-        html += '<tr><td colspan="' + (s.days.length + 2) + '" style="padding:12px 0 4px;font-size:11px;font-weight:600;color:' + INK3 + ';text-transform:uppercase;letter-spacing:.06em;">' + esc(mod.label) + '</td></tr>';
+        html += '<tr><td colspan="' + (s.days.length + 2) + '" style="padding:12px 0 4px;font-size:11px;font-weight:600;color:' + INK3 + ';text-transform:uppercase;letter-spacing:.06em;"><span style="color:' + mod.color + ';">●</span>&nbsp; ' + esc(mod.label) + '</td></tr>';
         used.forEach(function (sk) {
           html += '<tr><td style="' + tdL + '">' + esc(sk.label) + '</td>';
           s.days.forEach(function (d) {

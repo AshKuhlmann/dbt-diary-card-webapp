@@ -271,3 +271,24 @@ Deno.test({ ...T, name: 'update banner: never shows on first install, and never 
 });
 
 function navigatorEmit(app, type) { app.sw.emit(type); }
+
+Deno.test({ ...T, name: 'skills page: each module has its own header, icon, summary and count' }, () => {
+  const app = bootApp({ entries: { [today]: { skills: [3, 17] } }, hash: '#/skills' });
+  const heads = app.$$('.module-head');
+  assertEquals(heads.length, 5);
+  assertEquals(heads.map((h) => h.querySelector('.headline').textContent), ['Mindfulness', 'Distress Tolerance', 'Interpersonal Effectiveness', 'Emotion Regulation', 'Other Skills']);
+  assert(heads.every((h) => h.querySelector('.m-tile svg') && h.querySelector('.caption').textContent.length > 10));
+  assertEquals(app.$$('.m-count').map((c) => c.textContent), ['1/12', '1/6', '0/5', '0/5', '0/1']);
+  assertEquals(app.$$('.m-count.on').length, 2);
+  assertEquals(app.$$('.jump-btn').length, 5);
+  app.click('[data-action="jump"][data-m="er"]'); // must not throw
+});
+
+Deno.test({ ...T, name: 'every sub-page has a top bar with a clear way back' }, () => {
+  for (const hash of ['#/day/' + today + '/feel', '#/skills', '#/report', '#/settings']) {
+    const app = bootApp({ hash });
+    const bar = app.$('.topbar');
+    assert(bar, hash + ' has a top bar');
+    assert(bar.querySelector('.icon-btn.nav'), hash + ' has a filled back/close button');
+  }
+});

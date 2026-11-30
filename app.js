@@ -23,8 +23,16 @@
     send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
     restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
   };
+  // Each DBT module has its own icon and a soft color (used only to tell modules apart).
+  var MODULE_ICON = { mind: 'leaf', dt: 'shield', ie: 'users', er: 'heart', other: 'scale' };
+  function moduleTile(id, size) { return '<span class="m-tile' + (size ? ' ' + size : '') + '" style="--m:var(--m-' + id + ')">' + icon(MODULE_ICON[id]) + '</span>'; }
   function icon(name) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
 
   // ---------------- storage ----------------
@@ -143,6 +151,11 @@
     });
   }
   window.addEventListener('online', scheduleSync);
+  // Give the pinned top bar a hairline (and show its small title) once the page scrolls under it.
+  window.addEventListener('scroll', function () {
+    var bar = document.querySelector('.topbar');
+    if (bar) bar.classList.toggle('scrolled', window.scrollY > 8);
+  }, { passive: true });
 
   // ---------------- routing ----------------
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
@@ -281,7 +294,7 @@
     var idx = STEPS.indexOf(step), e = entry(d), html = '';
     var when = d === today() ? 'today' : 'that day';
 
-    html += '<div class="topbar"><button class="icon-btn plain" data-go="#/" aria-label="Close">' + icon('close') + '</button>' +
+    html += '<div class="topbar"><button class="icon-btn nav" data-go="#/" aria-label="Close">' + icon('close') + '</button>' +
       '<div class="center"><button class="icon-btn plain" data-action="shift-day" data-n="-1" aria-label="Previous day">' + icon('left') + '</button>' +
       '<span class="date">' + esc(dayLabel(d)) + '</span>' +
       '<button class="icon-btn plain" data-action="shift-day" data-n="1" aria-label="Next day"' + (d >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>' +
@@ -328,7 +341,7 @@
       html += head('Skills', 'Tap the ones you practiced ' + when + '. A little counts.');
       html += '<div class="card">';
       R.MODULES.forEach(function (m) {
-        html += '<div class="module"><p class="caption">' + esc(m.label) + '</p><div class="chips">';
+        html += '<div class="module"><div class="module-title">' + moduleTile(m.id, 'sm') + esc(m.label) + '</div><div class="chips">';
         R.SKILLS.filter(function (s) { return s.m === m.id; }).forEach(function (s) {
           var on = e.skills.indexOf(s.n) >= 0;
           html += '<button class="chip ' + (on ? 'on' : '') + '" data-action="skill" data-n="' + s.n + '" aria-pressed="' + on + '">' + (on ? icon('check') : '') + esc(s.label) + '</button>';
@@ -367,6 +380,9 @@
     var ng = document.getElementById('new-goal');
     if (ng) ng.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addGoalInline(); } });
   }
+  function topbarTitle(title) {
+    return '<div class="topbar"><button class="icon-btn nav" data-go="#/" aria-label="Back">' + icon('left') + '</button><span class="title-sm">' + title + '</span><span></span></div>';
+  }
   function head(title, sub) { return '<div class="step-head"><h1 class="title">' + title + '</h1><p class="body-2">' + sub + '</p></div>'; }
   var touchTimer;
   function touchSoon(d) { clearTimeout(touchTimer); touchTimer = setTimeout(function () { touch(d); }, 500); }
@@ -390,21 +406,28 @@
   function renderSkills(d) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today()) d = today();
     var e = entries[d] || { skills: [] }, used = (e.skills || []).length, html = '';
-    html += '<div class="topbar"><button class="icon-btn plain" data-action="back" aria-label="Back">' + icon('left') + '</button>' +
+    html += '<div class="topbar"><button class="icon-btn nav" data-action="back" aria-label="Back">' + icon('left') + '</button>' +
       '<div class="center"><button class="icon-btn plain" data-action="skills-day" data-n="-1" aria-label="Previous day">' + icon('left') + '</button>' +
       '<span class="date">' + esc(dayLabel(d)) + '</span>' +
       '<button class="icon-btn plain" data-action="skills-day" data-n="1" aria-label="Next day"' + (d >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>' +
       '<span class="step-count">' + used + ' used</span></div>';
     html += head('Skills', 'Your DBT skills from the card. Tap one to mark it as used ' + (d === today() ? 'today' : 'on ' + esc(R.pretty(d))) + '.');
+    html += '<div class="jump" role="navigation" aria-label="Skill modules">' + R.MODULES.map(function (m) {
+      return '<button class="jump-btn" data-action="jump" data-m="' + m.id + '">' + moduleTile(m.id) + esc(m.short) + '</button>';
+    }).join('') + '</div>';
     R.MODULES.forEach(function (m) {
-      html += '<p class="section-label">' + esc(m.label) + '</p><div class="card list">';
-      R.SKILLS.filter(function (s) { return s.m === m.id; }).forEach(function (s) {
+      var skills = R.SKILLS.filter(function (s) { return s.m === m.id; });
+      var count = skills.filter(function (s) { return (e.skills || []).indexOf(s.n) >= 0; }).length;
+      html += '<section class="card module-card" id="m-' + m.id + '" style="--m:var(--m-' + m.id + ')">' +
+        '<div class="module-head">' + moduleTile(m.id) + '<span class="txt"><span class="headline">' + esc(m.label) + '</span><p class="caption">' + esc(m.desc) + '</p></span>' +
+        '<span class="m-count' + (count ? ' on' : '') + '">' + count + '/' + skills.length + '</span></div>';
+      skills.forEach(function (s) {
         var on = (e.skills || []).indexOf(s.n) >= 0;
         html += '<button class="skill-row ' + (on ? 'on' : '') + '" data-action="ref-skill" data-n="' + s.n + '" aria-pressed="' + on + '">' +
           '<span class="txt"><span class="headline">' + esc(s.label) + '</span><p class="caption">' + esc(s.desc || '') + '</p></span>' +
           '<span class="check">' + icon('check') + '</span></button>';
       });
-      html += '</div>';
+      html += '</section>';
     });
     paint(html);
     $app.dataset.day = d;
@@ -451,7 +474,7 @@
   function renderReport(end) {
     if (!end || !/^\d{4}-\d{2}-\d{2}$/.test(end)) end = defaultEnd();
     var start = R.addDays(end, -6), html = '';
-    html += '<div class="topbar"><button class="icon-btn plain" data-go="#/" aria-label="Back">' + icon('left') + '</button><span></span><span></span></div>';
+    html += topbarTitle('Weekly card');
     html += head('Weekly card', 'This is what your therapist will see.');
     html += '<div class="card week-switch"><button class="icon-btn plain" data-go="#/report/' + R.addDays(end, -7) + '" aria-label="Previous week">' + icon('left') + '</button>' +
       '<span class="label">' + esc(R.prettyRange(start, end)) + '</span>' +
@@ -583,7 +606,7 @@
   function renderSettings() {
     prefetchCode();
     var c = config, connected = !!c.scriptUrl, html = '';
-    html += '<div class="topbar"><button class="icon-btn plain" data-go="#/" aria-label="Back">' + icon('left') + '</button><span></span><span></span></div>';
+    html += topbarTitle('Settings');
     html += head('Settings', 'Changes save automatically.');
 
     // Goals
@@ -699,6 +722,9 @@
       var y0 = window.scrollY; renderSkills(d);
       var v0 = $app.querySelector('.view'); if (v0) v0.style.animation = 'none';
       window.scrollTo(0, y0);
+    } else if (a === 'jump') {
+      var sec = document.getElementById('m-' + el.dataset.m);
+      if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (a === 'skills-day') {
       var sd2 = R.addDays(d, +el.dataset.n);
       if (sd2 <= today()) location.replace('#/skills/' + sd2);
