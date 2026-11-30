@@ -52,7 +52,7 @@ function ensureTrigger_() {
 
 // ---------------- web endpoint ----------------
 function doGet() {
-  return ContentService.createTextOutput('DBT Diary Card helper is running ✓ — paste this URL into the app’s Settings.');
+  return ContentService.createTextOutput('DBT Diary Card helper is running. Paste this URL into the app’s Settings.');
 }
 
 function doPost(e) {
@@ -85,6 +85,21 @@ function doPost(e) {
       sendReport_(cfg, req.start, req.end, cfg.therapistEmail, false);
       return json_({ ok: true, sentTo: cfg.therapistEmail });
     }
+    if (req.action === 'push-subscribe') {
+      if (!req.push || !req.push.subscription || !req.push.vapid) return json_({ ok: false, error: 'Missing subscription' });
+      p.setProperty('push', JSON.stringify(req.push));
+      return json_({ ok: true });
+    }
+    if (req.action === 'push-unsubscribe') {
+      p.deleteProperty('push');
+      return json_({ ok: true });
+    }
+    if (req.action === 'push-test') {
+      var push = getPush_();
+      if (!push) return json_({ ok: false, error: 'Turn on reminders first.' });
+      var code = sendPush_(push, cfg);
+      return code >= 200 && code < 300 ? json_({ ok: true }) : json_({ ok: false, error: 'The notification service replied ' + code + '. Try turning reminders off and on again.' });
+    }
     if (req.action === 'pull') {
       return json_({ ok: true, entries: getEntries_(), config: cfg });
     }
@@ -102,12 +117,11 @@ function json_(o) {
 function sendReport_(cfg, start, end, to, isTest) {
   var entries = getEntries_();
   var body = DiaryReport.buildHTML(entries, cfg, start, end);
-  var who = cfg.name || 'My';
   var subject = (isTest ? '[TEST] ' : '') + (cfg.name ? cfg.name + '’s' : 'My') + ' DBT diary card — ' +
     DiaryReport.prettyShort(start) + ' to ' + DiaryReport.prettyShort(end);
   var greeting = isTest
-    ? '<p style="font-family:sans-serif;color:#5b5670;">This is a test — it’s what your therapist will receive. 🎉</p>'
-    : '<p style="font-family:sans-serif;color:#5b5670;">Hi' + (cfg.therapistName ? ' ' + escHtml_(cfg.therapistName) : '') +
+    ? '<p style="font-family:sans-serif;color:#6b6a76;">This is a test. It’s exactly what your therapist will receive.</p>'
+    : '<p style="font-family:sans-serif;color:#6b6a76;">Hi' + (cfg.therapistName ? ' ' + escHtml_(cfg.therapistName) : '') +
       ', here’s my diary card for this week (PDF attached too). See you soon!' + (cfg.name ? '<br>— ' + escHtml_(cfg.name) : '') + '</p>';
   var html = greeting + body;
   var pdf = Utilities.newBlob('<html><body style="margin:24px;">' + body + '</body></html>', 'text/html', 'diary.html')
@@ -148,7 +162,17 @@ function hourly() {
     }
   }
 
-  // 2) Daily nudge to you
+  // 2) Push reminders at the chosen hours, only while today's card is still empty
+  var hours = (cfg.pushHours || []).map(Number);
+  if (cfg.pushOn && hours.indexOf(hour) >= 0) {
+    var push = getPush_(), stamp = today + '@' + hour;
+    if (push && p.getProperty('lastPush') !== stamp && !DiaryReport.isFilled(getEntries_()[today])) {
+      p.setProperty('lastPush', stamp);
+      sendPush_(push, cfg);
+    }
+  }
+
+  // 3) Daily email nudge to you
   if (cfg.remindHour !== undefined && cfg.remindHour !== null && cfg.remindHour !== '' &&
       hour >= +cfg.remindHour && p.getProperty('lastRemind') !== today) {
     p.setProperty('lastRemind', today);
@@ -158,11 +182,100 @@ function hourly() {
       var link = cfg.appUrl ? '<p><a href="' + cfg.appUrl + '" style="display:inline-block;background:#7c6cf0;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600;">Fill out today’s card</a></p>' : '';
       MailApp.sendEmail({
         to: me,
-        subject: '🌙 2-minute check-in: today’s diary card',
+        subject: '2-minute check-in: today’s diary card',
         htmlBody: '<div style="font-family:sans-serif;color:#2b2840;"><p>Hey' + (cfg.name ? ' ' + escHtml_(cfg.name) : '') +
-          ' — gentle reminder to fill out today’s diary card. It only takes a couple of minutes. 💜</p>' + link + '</div>',
+          ' — gentle reminder to fill out today’s diary card. It only takes a couple of minutes.</p>' + link + '</div>',
         name: 'DBT diary card'
       });
     }
   }
 }
+
+// ---------------- push notifications ----------------
+// Sends an empty Web Push "tickle"; the app's service worker shows the reminder text.
+// Web Push requires a VAPID token signed with ES256 (ECDSA P-256 + SHA-256). Apps Script
+// has no ECDSA, so a small, deterministic (RFC 6979) implementation follows.
+function getPush_() { var v = props_().getProperty('push'); return v ? JSON.parse(v) : null; }
+
+function sendPush_(push, cfg) {
+  var endpoint = push.subscription.endpoint;
+  var aud = endpoint.match(/^https:\/\/[^/]+/)[0];
+  var sub = cfg.appUrl ? cfg.appUrl.match(/^https:\/\/[^/]+/)[0] : 'https://github.com';
+  var jwt = vapidJwt_(aud, sub, Math.floor(Date.now() / 1000) + 12 * 3600, push.vapid.d);
+  var res = UrlFetchApp.fetch(endpoint, {
+    method: 'post',
+    headers: { Authorization: 'vapid t=' + jwt + ', k=' + push.vapid.publicKey, TTL: '14400', Urgency: 'high' },
+    payload: '',
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  if (code === 404 || code === 410) props_().deleteProperty('push'); // subscription expired
+  return code;
+}
+
+function vapidJwt_(aud, sub, exp, d) {
+  var enc = function (obj) { return b64url_(Utilities.newBlob(JSON.stringify(obj)).getBytes()); };
+  var input = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({ aud: aud, exp: exp, sub: sub });
+  var hash = bytes_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.newBlob(input).getBytes()));
+  return input + '.' + b64url_(P256.sign(hash, P256.toBig(bytes_(Utilities.base64DecodeWebSafe(pad64_(d))))));
+}
+
+function bytes_(signed) { return signed.map(function (b) { return b & 255; }); }
+function b64url_(bytes) { return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, ''); }
+function pad64_(s) { return s + '===='.slice(0, (4 - s.length % 4) % 4); }
+
+var P256 = (function () {
+  var p = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+  var n = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  var G = [BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+           BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')];
+  var ZERO = BigInt(0), ONE = BigInt(1), TWO = BigInt(2), THREE = BigInt(3), EIGHT = BigInt(8);
+
+  function mod(a, m) { var r = a % m; return r < ZERO ? r + m : r; }
+  function inv(a, m) { // extended Euclid
+    var lm = ONE, hm = ZERO, low = mod(a, m), high = m;
+    while (low > ONE) { var q = high / low, nm = hm - lm * q, nw = high - low * q; hm = lm; high = low; lm = nm; low = nw; }
+    return mod(lm, m);
+  }
+  function add(P, Q) { // affine point addition on y^2 = x^3 - 3x + b
+    if (!P) return Q;
+    if (!Q) return P;
+    var l;
+    if (P[0] === Q[0]) {
+      if (mod(P[1] + Q[1], p) === ZERO) return null;
+      l = mod((THREE * P[0] * P[0] - THREE) * inv(TWO * P[1], p), p);
+    } else {
+      l = mod((Q[1] - P[1]) * inv(Q[0] - P[0], p), p);
+    }
+    var x = mod(l * l - P[0] - Q[0], p);
+    return [x, mod(l * (P[0] - x) - P[1], p)];
+  }
+  function mul(k, P) {
+    var R = null;
+    while (k > ZERO) { if (k & ONE) R = add(R, P); P = add(P, P); k >>= ONE; }
+    return R;
+  }
+  function toBig(bytes) { var x = ZERO; for (var i = 0; i < bytes.length; i++) x = (x << EIGHT) + BigInt(bytes[i]); return x; }
+  function toBytes(x) { var out = []; for (var i = 0; i < 32; i++) { out.unshift(Number(x & BigInt(255))); x >>= EIGHT; } return out; }
+  function hmac(key, data) { return bytes_(Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256, data, key)); }
+  function fill(v) { var a = []; for (var i = 0; i < 32; i++) a.push(v); return a; }
+
+  // ECDSA signature (r || s, 64 bytes) of a 32-byte hash, with k from RFC 6979.
+  function sign(hash, d) {
+    var z = mod(toBig(hash), n), x = toBytes(d), h1 = toBytes(z);
+    var V = fill(1), K = fill(0);
+    K = hmac(K, V.concat([0], x, h1)); V = hmac(K, V);
+    K = hmac(K, V.concat([1], x, h1)); V = hmac(K, V);
+    for (;;) {
+      V = hmac(K, V);
+      var k = toBig(V);
+      if (k > ZERO && k < n) {
+        var r = mod(mul(k, G)[0], n);
+        var s = mod(inv(k, n) * (z + r * d), n);
+        if (r > ZERO && s > ZERO) return toBytes(r).concat(toBytes(s));
+      }
+      K = hmac(K, V.concat([0])); V = hmac(K, V);
+    }
+  }
+  return { sign: sign, toBig: toBig, mul: mul, G: G };
+})();

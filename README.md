@@ -5,7 +5,11 @@ A simple, friendly web app for filling out the DBT/ACT skills diary card on your
 - **Daily check-in in 5 short steps:** feelings (0–6), your goals (urge 1–5 + did it yes/no), skills used, how the skills went (0–7), and optional notes.
 - **Goals are yours:** anything you're working on, like smoking less or reaching out to friends. Add them the first time you fill out a day, or in Settings.
 - **Forgot a day?** Tap any day in the week strip to fill it in late.
-- **Weekly card:** see it, save it as a PDF, share it, or email it.
+- **Weekly card:** see it, save it as a PDF, share it, or email it. A "How to read this card" key explains the scales.
+- **Skills reference:** all 29 skills with short descriptions; tap to mark one as used on any day.
+- **Progress:** a month calendar that fills in as you go, with current and best streaks.
+- **Reminder notifications:** pick as many times a day as you like. They stop once the day's card is done.
+- **Updates:** when there's a new version, the app shows a banner. Tap **Update**.
 - **Auto-email (optional, free):** a tiny Google Apps Script in *your own* Google account emails the card (with a PDF) to your therapist the night before or the morning of each session. It can also email you a reminder if you haven't filled out the day.
 - **Private:** your data stays on your phone. If you turn on auto-email, it's also kept in your own Google account. Nothing goes anywhere else.
 - Works offline. No App Store and no Apple developer fee.
@@ -31,7 +35,15 @@ A simple, friendly web app for filling out the DBT/ACT skills diary card on your
 
 The script checks once an hour and sends the card for the 7 days before your session. It also BCCs you a copy (you can turn this off).
 
-## Reminders without email
+## Turn on reminder notifications
+
+You need iOS 16.4 or later, the app opened from the Home Screen, and auto-email set up (the same free Google helper sends the reminders).
+
+1. Open the app, then go to **Settings → Reminders** and switch on **Remind me to fill out my card**.
+2. Tap **Allow** when iOS asks about notifications.
+3. Pick your times, then tap **Send a test notification** to check it works.
+
+## Reminders without the Google helper
 
 On your iPhone, open **Shortcuts → Automation → + → Time of Day** (e.g. 9 PM, daily, *Run Immediately*). Add the action **Open URLs** with this app's address.
 
@@ -40,7 +52,9 @@ On your iPhone, open **Shortcuts → Automation → + → Time of Day** (e.g. 9 
 Plain HTML, CSS and JS. The app has no build step.
 
 - `report.js` holds the shared skill list, descriptions, and the card builder. The app and the email script both use it.
-- `apps-script/server.gs` is the email helper. After editing it or `report.js`, run `deno task build` to regenerate `apps-script/Code.gs`.
+- `apps-script/server.gs` is the email and notification helper.
+- `sw.js` handles offline support, the update banner, and notifications.
+- **After any change, run `deno task build`.** It regenerates `apps-script/Code.gs` and stamps a new version into `sw.js`, which is what makes phones show the Update banner. A test fails if you forget.
 - To run locally: `deno task serve`, then open http://localhost:8000.
 
 ### Tests
@@ -49,7 +63,8 @@ Run `deno task test`. GitHub runs the same tests on every push.
 
 - `tests/app.test.js` drives the real app like a user: the check-in, goals, skills, calendar, streaks, settings, the weekly card, and escaping of user text.
 - `tests/report.test.js` covers the card logic, dates, and skill data.
-- `tests/server.test.js` runs the Google Apps Script helper against fake Google services: auto-send timing, reminders, and security.
+- `tests/server.test.js` runs the Google Apps Script helper against fake Google services: auto-send timing, email reminders, push reminders, and security. The push signing is checked against the RFC 6979 test vector and verified with WebCrypto.
+- `tests/sw.test.js` covers the service worker: the offline cache, the update flow, and notifications.
 - `tests/design.test.js` holds the consistency guardrails:
   - colors only from design tokens, with matching dark mode
   - a fixed type scale and radius tokens

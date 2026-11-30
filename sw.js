@@ -1,26 +1,73 @@
-// Offline support: serve the app from cache, update in the background.
-var CACHE = 'diary-card-v3';
+// Offline support, update flow, and reminder notifications.
+// CACHE is stamped by `deno task build` from the files' contents, so every change triggers an update.
+var CACHE = 'diary-card-8f1b8c8d77';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'report.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
+// Install: download a fresh copy of every file. Wait (no skipWaiting) so the app can offer "Update".
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); }));
+  }));
 });
+
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
+
+// The app sends this when you tap "Update".
+self.addEventListener('message', function (e) {
+  if (e.data === 'skip-waiting') self.skipWaiting();
+});
+
+// Cache first: instant and offline. New versions arrive through the update flow above.
 self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // stale-while-revalidate
-  e.respondWith(caches.open(CACHE).then(function (cache) {
-    return cache.match(e.request, { ignoreSearch: true }).then(function (hit) {
-      var net = fetch(e.request).then(function (res) {
-        if (res && res.ok) cache.put(e.request, res.clone());
-        return res;
-      }).catch(function () { return hit; });
-      return hit || net;
-    });
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(function (hit) {
+    return hit || fetch(e.request);
+  }));
+});
+
+// ---------------- reminders ----------------
+var MESSAGES = {
+  morning: [
+    ['Good morning', 'Take a moment to notice how you’re doing today.'],
+    ['A gentle start', 'Your diary card is ready whenever you are.']
+  ],
+  afternoon: [
+    ['Quick check-in', 'How’s today going? Your card takes about two minutes.'],
+    ['Halfway through the day', 'Any skills you’ve used so far? Tap to log them.']
+  ],
+  evening: [
+    ['Before the day ends', 'Fill out today’s diary card. Just tap, no typing.'],
+    ['Two minutes for you', 'Log today’s feelings and skills while they’re fresh.'],
+    ['Keep your streak going', 'Today’s card is still open.']
+  ]
+};
+
+function reminderFor(date) {
+  var h = date.getHours();
+  var list = h < 12 ? MESSAGES.morning : h < 17 ? MESSAGES.afternoon : MESSAGES.evening;
+  var dayOfYear = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 864e5);
+  return list[(dayOfYear + h) % list.length];
+}
+
+self.addEventListener('push', function (e) {
+  var m = reminderFor(new Date());
+  e.waitUntil(self.registration.showNotification(m[0], {
+    body: m[1],
+    icon: 'icons/icon-192.png',
+    tag: 'diary-reminder', // a newer reminder replaces an older one instead of stacking up
+    data: { url: './' }
+  }));
+});
+
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) if ('focus' in list[i]) return list[i].focus();
+    return self.clients.openWindow('./');
   }));
 });

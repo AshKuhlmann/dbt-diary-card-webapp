@@ -1,5 +1,6 @@
 // Test helpers: load the real source files into a fake browser / fake Google Apps Script.
 import { parseHTML } from 'npm:linkedom@0.18.12';
+import { createHash, createHmac } from 'node:crypto';
 
 const ROOT = new URL('../', import.meta.url);
 export const read = (path) => Deno.readTextFileSync(new URL(path, ROOT));
@@ -18,7 +19,16 @@ export function localDate(offsetDays = 0) {
  * Boot app.js against index.html in a DOM, with fake browser APIs.
  * Returns helpers to click, read, and inspect storage like a user would.
  */
-export function bootApp({ entries, config, hash = '', fetchImpl, confirmImpl, userAgent = 'test' } = {}) {
+/** Wait until `check()` is truthy (for flows that chain promises, e.g. key generation). */
+export async function until(check, ms = 2000) {
+  const start = Date.now();
+  while (!check()) {
+    if (Date.now() - start > ms) throw new Error('Timed out waiting for condition');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+export function bootApp({ entries, config, hash = '', fetchImpl, confirmImpl, userAgent = 'test', standalone = false, push = false, permission = 'granted', sw = null } = {}) {
   const { window: dom, document } = parseHTML(read('index.html'));
   const store = new Map();
   if (entries) store.set('dc.entries', JSON.stringify(entries));
@@ -40,16 +50,44 @@ export function bootApp({ entries, config, hash = '', fetchImpl, confirmImpl, us
       events.dispatchEvent(new Event('hashchange'));
     },
     replace(url) { this.hash = url.slice(url.indexOf('#')); },
+    reloads: 0, reload() { this.reloads++; },
     get href() { return 'https://example.test/app/' + this._hash; },
     set href(v) { this.lastHref = v; },
   };
-  const calls = { print: 0, fetch: [] };
+  const calls = { print: 0, fetch: [], subscribe: null, posted: [] };
   const win = {
     addEventListener: events.addEventListener.bind(events),
     scrollY: 0, scrollTo() {}, print() { calls.print++; }, open() {},
     crypto: globalThis.crypto,
+    matchMedia: () => ({ matches: standalone }),
   };
-  const navigator = { userAgent, onLine: true, standalone: false };
+  const navigator = { userAgent, onLine: true, standalone };
+  if (push || sw) {
+    // Fake service worker + push, shaped like Safari's.
+    win.Notification = { requestPermission: () => Promise.resolve(permission) };
+    win.PushManager = function () {};
+    const swEvents = new EventTarget();
+    const reg = {
+      waiting: sw && sw.waiting ? { postMessage: (m) => calls.posted.push(m) } : null,
+      installing: null,
+      addEventListener() {},
+      update: () => Promise.resolve(),
+      pushManager: {
+        getSubscription: () => Promise.resolve(null),
+        subscribe: (opts) => {
+          calls.subscribe = opts;
+          return Promise.resolve({ toJSON: () => ({ endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'x', auth: 'y' } }), unsubscribe: () => Promise.resolve(true) });
+        },
+      },
+    };
+    navigator.serviceWorker = {
+      controller: sw && sw.controller ? {} : null,
+      register: () => Promise.resolve(reg),
+      ready: Promise.resolve(reg),
+      addEventListener: swEvents.addEventListener.bind(swEvents),
+      emit: (type) => swEvents.dispatchEvent(new Event(type)),
+    };
+  }
   const fetch = (url, opts) => {
     if (!opts || !opts.body) return Promise.resolve({ text: () => Promise.resolve(read(url)) }); // plain file download
     calls.fetch.push({ url, body: JSON.parse(opts.body) });
@@ -65,7 +103,7 @@ export function bootApp({ entries, config, hash = '', fetchImpl, confirmImpl, us
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => [...document.querySelectorAll(sel)];
   const app = {
-    document, location, calls, $, $$,
+    document, location, calls, $, $$, sw: navigator.serviceWorker,
     text: () => $('#app').textContent.replace(/\s+/g, ' '),
     click(target) {
       const el = typeof target === 'string' ? $(target) : target;
@@ -97,7 +135,10 @@ export function bootApp({ entries, config, hash = '', fetchImpl, confirmImpl, us
 
 /** Load apps-script/Code.gs with fake Google services. `clock` controls the "current" date/hour. */
 export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
-  const props = new Map(), sent = [], triggers = [];
+  const props = new Map(), sent = [], triggers = [], fetched = [];
+  let pushCode = 201;
+  const signed = (bytes) => [...bytes].map((b) => (b > 127 ? b - 256 : b)); // Apps Script returns signed bytes
+  const unsigned = (bytes) => Uint8Array.from(bytes, (b) => b & 255);
   const P = {
     getProperty: (k) => (props.has(k) ? props.get(k) : null),
     setProperty: (k, v) => props.set(k, String(v)),
@@ -117,13 +158,20 @@ export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }), getScriptTimeZone: () => 'UTC' },
     Utilities: {
       formatDate: (_d, _tz, f) => (f === 'yyyy-MM-dd' ? clock.date : f === 'H' ? String(clock.hour) : ''),
-      newBlob: () => ({ getAs: () => ({ setName() { return this; } }) }),
+      newBlob: (data) => ({ getBytes: () => signed(new TextEncoder().encode(String(data))), getAs: () => ({ setName() { return this; } }) }),
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      MacAlgorithm: { HMAC_SHA_256: 'sha256' },
+      computeDigest: (_alg, bytes) => signed(createHash('sha256').update(unsigned(bytes)).digest()),
+      computeHmacSignature: (_alg, value, key) => signed(createHmac('sha256', unsigned(key)).update(unsigned(value)).digest()),
+      base64EncodeWebSafe: (bytes) => btoa(String.fromCharCode(...unsigned(bytes))).replace(/\+/g, '-').replace(/\//g, '_'),
+      base64DecodeWebSafe: (str) => signed([...atob(str.replace(/-/g, '+').replace(/_/g, '/'))].map((c) => c.charCodeAt(0))),
     },
+    UrlFetchApp: { fetch: (url, opts) => { fetched.push({ url, opts }); return { getResponseCode: () => pushCode }; } },
     ContentService: { createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
     Logger: { log() {} },
   };
   const names = Object.keys(fakes);
-  const api = new Function(...names, read('apps-script/Code.gs') + '\nreturn { doPost, doGet, hourly, setup };')(...names.map((n) => fakes[n]));
+  const api = new Function(...names, read('apps-script/Code.gs') + '\nreturn { doPost, doGet, hourly, setup, P256 };')(...names.map((n) => fakes[n]));
   const post = (body) => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) } }).text);
-  return { ...api, post, props, sent, triggers, clock };
+  return { ...api, post, props, sent, triggers, clock, fetched, setPushCode: (c) => { pushCode = c; } };
 }

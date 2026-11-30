@@ -288,13 +288,47 @@ var DiaryReport = (function () {
       });
     }
 
-    // Legend
-    html += '<div style="margin-top:28px;font-size:11px;color:' + INK3 + ';line-height:1.6;">';
-    html += 'Feelings 0–6 (highest that day): ' + SCALE_06.map(function (x, i) { return i + ' ' + esc(x.toLowerCase()); }).join(' · ') + '<br>';
-    html += 'Skills 0–7: ' + SCALE_07.map(function (x, i) { return i + ' ' + esc(x.toLowerCase()); }).join(' · ') + '<br>';
-    html += 'Goals: urge 1 (weak) – 5 (strong); “Did it” = engaged in the behavior.';
-    html += '</div></div>';
+    html += legendHTML() + '</div>';
     return html;
+  }
+
+  /** "How to read this card": small, scannable keys instead of a run-on paragraph. */
+  function legendHTML() {
+    var INK = '#1c1b22', INK2 = '#6b6a76', LINE = '#ecebf0', ACC = '#5b5bd6';
+    var badge = function (n) {
+      return '<span style="display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:rgba(91,91,214,.10);color:' + ACC +
+        ';font-size:12px;font-weight:600;text-align:center;margin-right:6px;">' + n + '</span>';
+    };
+    var cap = 'font-size:11px;font-weight:600;color:' + INK2 + ';text-transform:uppercase;letter-spacing:.06em;';
+    var cell = 'padding:6px 10px;font-size:13px;color:' + INK + ';border-top:1px solid ' + LINE + ';';
+    var h = '<div style="margin-top:32px;padding:16px;background:#f7f7f9;border-radius:12px;">';
+    h += '<div style="font-size:15px;font-weight:600;color:' + INK + ';margin-bottom:14px;">How to read this card</div>';
+
+    // Feelings: the 0–6 scale is really strength × duration, so show it as a grid.
+    h += '<div style="' + cap + 'margin-bottom:6px;">Feelings · highest that day</div>';
+    h += '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:6px;">';
+    h += '<tr><td style="padding:6px 10px 6px 0;"></td><td style="padding:6px 10px;font-size:12px;color:' + INK2 + ';">Brief</td><td style="padding:6px 10px;font-size:12px;color:' + INK2 + ';">Lasting</td></tr>';
+    [['Slight', 1, 4], ['Moderate', 2, 5], ['Intense', 3, 6]].forEach(function (r) {
+      h += '<tr><td style="' + cell + 'color:' + INK2 + ';padding-left:0;padding-right:20px;">' + r[0] + '</td><td style="' + cell + '">' + badge(r[1]) + '</td><td style="' + cell + '">' + badge(r[2]) + '</td></tr>';
+    });
+    h += '</table><div style="font-size:13px;color:' + INK2 + ';margin-bottom:18px;">' + badge(0) + 'Not felt at all</div>';
+
+    // Skills: three plain-language groups, one option per line.
+    h += '<div style="' + cap + 'margin-bottom:2px;">Using skills</div>';
+    [['Didn’t use', [[0, 'Didn’t think of them'], [1, 'Thought of them, didn’t want to'], [2, 'Thought of them, wanted to']]],
+     ['Tried', [[3, 'Couldn’t use them'], [4, 'Used them, didn’t help'], [5, 'Used them, helped']]],
+     ['Used without trying', [[6, 'Didn’t help'], [7, 'Helped']]]].forEach(function (g) {
+      h += '<div style="font-size:12px;color:' + INK2 + ';margin:10px 0 4px;">' + g[0] + '</div>';
+      g[1].forEach(function (x) { h += '<div style="font-size:13px;color:' + INK + ';line-height:1.5;margin:3px 0;">' + badge(x[0]) + esc(x[1]) + '</div>'; });
+    });
+    h += '<div style="height:18px;"></div>';
+
+    // Goals
+    h += '<div style="' + cap + 'margin-bottom:6px;">Goals</div>';
+    h += '<div style="font-size:13px;color:' + INK + ';line-height:1.9;">' +
+      '<span style="white-space:nowrap;margin-right:12px;">Urge: ' + badge(1) + 'weak to ' + badge(5) + 'strong</span> ' +
+      '<span style="white-space:nowrap;">Did it: <b>Y</b> yes, <b>N</b> no</span></div>';
+    return h + '</div>';
   }
 
   /** Plain-text version for email bodies / sharing. */

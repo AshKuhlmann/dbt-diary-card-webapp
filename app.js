@@ -22,6 +22,7 @@
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
     send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
     restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
   };
   function icon(name) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
@@ -35,9 +36,10 @@
   var config = load(KEY_C, null) || {
     name: '', therapistName: '', therapistEmail: '',
     sessionDay: '', sendWhen: 'eve', autoSend: true, ccMe: true, remindHour: '',
-    goals: [], scriptUrl: '', secret: ''
+    goals: [], pushOn: false, pushHours: [12, 18, 21], scriptUrl: '', secret: ''
   };
   if (!config.goals) config.goals = [];
+  if (!config.pushHours) config.pushHours = [12, 18, 21];
   delete config.trackers; delete config.welcomed; // from an earlier version
   if (!config.secret) config.secret = randomId();
   store(KEY_C, config);
@@ -494,6 +496,82 @@
     if (setupCode) return;
     fetch('apps-script/Code.gs').then(function (r) { return r.text(); }).then(function (t) { setupCode = t; }).catch(function () {});
   }
+  // ---------------- reminders (push notifications) ----------------
+  var PUSH_HOURS = [8, 10, 12, 14, 16, 18, 20, 21, 22];
+  function shortHour(h) { return (h % 12 || 12) + (h < 12 ? ' AM' : ' PM'); }
+  function isStandalone() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
+  function pushSupported() { return !!(navigator.serviceWorker && window.PushManager && window.Notification); }
+
+  function renderReminders() {
+    var c = config, h = '<p class="section-label">Reminders</p><div class="card pad">';
+    if (!pushSupported() || !isStandalone()) {
+      h += '<p class="body-2">Reminder notifications work when you open Diary Card from your Home Screen, on iOS 16.4 or later.</p>';
+    } else if (!c.scriptUrl) {
+      h += '<p class="body-2">Reminders are sent by the same free Google helper as auto-email. Set up <b>Auto-email</b> below, then turn reminders on here.</p>';
+    } else {
+      h += '<label class="toggle"><span>Remind me to fill out my card</span><input type="checkbox" data-action="push-toggle"' + (c.pushOn ? ' checked' : '') + '></label>';
+      if (c.pushOn) {
+        h += '<div class="divider"></div><p class="caption" style="margin-bottom:12px">Remind me at</p><div class="chips">' +
+          PUSH_HOURS.map(function (hr) {
+            var on = c.pushHours.indexOf(hr) >= 0;
+            return '<button class="chip ' + (on ? 'on' : '') + '" data-action="push-hour" data-h="' + hr + '" aria-pressed="' + on + '">' + (on ? icon('check') : '') + shortHour(hr) + '</button>';
+          }).join('') + '</div>' +
+          '<p class="caption" style="margin-top:16px">' + (c.pushHours.length ? 'Reminders stop for the day once your card is filled out.' : 'Pick at least one time.') + '</p>' +
+          '<div class="divider"></div><button class="btn secondary sm" data-action="push-test">' + icon('bell') + 'Send a test notification</button>';
+      }
+    }
+    return h + '</div>';
+  }
+
+  function b64url(bytes) { return btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function fromB64url(str) {
+    var bin = atob(str.replace(/-/g, '+').replace(/_/g, '/') + '===='.slice(0, (4 - str.length % 4) % 4));
+    return Uint8Array.from(bin, function (ch) { return ch.charCodeAt(0); });
+  }
+  // The VAPID key pair identifies this app to Apple/Google's push service. The private half goes
+  // only to your own Google helper, which signs each reminder with it.
+  function vapidKeys() {
+    var saved = load('dc.vapid', null);
+    if (saved) return Promise.resolve(saved);
+    var subtle = window.crypto.subtle;
+    return subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']).then(function (kp) {
+      return Promise.all([subtle.exportKey('jwk', kp.privateKey), subtle.exportKey('raw', kp.publicKey)]);
+    }).then(function (k) {
+      var keys = { publicKey: b64url(new Uint8Array(k[1])), d: k[0].d };
+      store('dc.vapid', keys);
+      return keys;
+    });
+  }
+
+  function enablePush() {
+    window.Notification.requestPermission().then(function (perm) {
+      if (perm !== 'granted') throw new Error('Notifications are off for Diary Card. Turn them on in iPhone Settings → Notifications.');
+      return Promise.all([vapidKeys(), navigator.serviceWorker.ready]);
+    }).then(function (r) {
+      var keys = r[0], pm = r[1].pushManager;
+      return pm.getSubscription()
+        .then(function (old) { return old && old.unsubscribe(); })
+        .then(function () { return pm.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(keys.publicKey) }); })
+        .then(function (sub) {
+          config.pushOn = true;
+          return api('push-subscribe', { push: { subscription: sub.toJSON(), vapid: keys } });
+        });
+    }).then(function () {
+      saveConfig(false); renderSettings(); toast('Reminders are on');
+    }).catch(function (err) {
+      config.pushOn = false; saveConfig(false); renderSettings();
+      toast(err && err.message ? err.message : 'Couldn’t turn on reminders');
+    });
+  }
+
+  function disablePush() {
+    config.pushOn = false; saveConfig(false); renderSettings();
+    api('push-unsubscribe').catch(function () {});
+    navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
+      .then(function (sub) { return sub && sub.unsubscribe(); }).catch(function () {});
+    toast('Reminders are off');
+  }
+
   function field(label, input) { return '<label class="field"><span>' + label + '</span>' + input + '</label>'; }
   function toggle(label, key, on) { return '<label class="toggle"><span>' + label + '</span><input type="checkbox" data-cfg="' + key + '"' + (on ? ' checked' : '') + '></label>'; }
   function select(key, value, opts) {
@@ -516,6 +594,8 @@
         '<button class="icon-btn" data-action="del-goal" data-i="' + i + '" aria-label="Remove ' + esc(g.label) + '">' + icon('minus') + '</button></div>';
     });
     html += '</div><button class="link" style="margin-top:' + (c.goals.length ? 8 : 0) + 'px" data-action="add-goal">' + icon('plus') + 'Add goal</button></div>';
+
+    html += renderReminders();
 
     // You & therapist
     html += '<p class="section-label">You and your therapist</p><div class="card pad">' +
@@ -643,6 +723,21 @@
     } else if (a === 'del-goal') {
       var gl = config.goals[+el.dataset.i];
       if (!gl.label || confirm('Remove “' + gl.label + '”? Past entries keep their data.')) { config.goals.splice(+el.dataset.i, 1); saveConfig(); renderSettings(); }
+    } else if (a === 'push-toggle') {
+      if (config.pushOn) disablePush(); else enablePush();
+    } else if (a === 'push-hour') {
+      var hr = +el.dataset.h, hi = config.pushHours.indexOf(hr);
+      if (hi >= 0) config.pushHours.splice(hi, 1); else config.pushHours.push(hr);
+      config.pushHours.sort(function (x, y) { return x - y; });
+      saveConfig();
+      var y2 = window.scrollY; renderSettings();
+      var v2 = $app.querySelector('.view'); if (v2) v2.style.animation = 'none';
+      window.scrollTo(0, y2);
+    } else if (a === 'push-test') {
+      toast('Sending…');
+      api('push-test').then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(function (err) { toast(err.message); });
+    } else if (a === 'apply-update') {
+      if (waitingWorker) { updating = true; waitingWorker.postMessage('skip-waiting'); }
     } else if (a === 'copy-code') {
       copyCode();
     } else if (a === 'connect') {
@@ -728,7 +823,28 @@
   }
 
   // ---------------- boot ----------------
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  var waitingWorker = null, updating = false;
+  function showUpdate(worker) {
+    waitingWorker = worker;
+    var el = document.getElementById('update');
+    el.innerHTML = '<div class="update card"><span class="txt"><span class="headline">A new version is ready</span></span>' +
+      '<button class="btn sm" data-action="apply-update">Update</button></div>';
+    el.hidden = false;
+  }
+  if (navigator.serviceWorker && location.protocol !== 'file:') {
+    var sw = navigator.serviceWorker;
+    sw.register('sw.js').then(function (reg) {
+      function track(w) {
+        if (w) w.addEventListener('statechange', function () { if (w.state === 'installed' && sw.controller) showUpdate(w); });
+      }
+      if (reg.waiting && sw.controller) showUpdate(reg.waiting);
+      track(reg.installing);
+      reg.addEventListener('updatefound', function () { track(reg.installing); });
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () {}); });
+    }).catch(function () {});
+    // Reload once the new version takes over — but only when you asked for it.
+    sw.addEventListener('controllerchange', function () { if (updating) { updating = false; location.reload(); } });
+  }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') { if (!location.hash || location.hash === '#/') renderHome(); scheduleSync(); }
   });

@@ -1,6 +1,6 @@
 // End-to-end behaviour: drive the real app.js like a user would (tap, type, navigate).
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
-import { bootApp, localDate } from './helpers.js';
+import { bootApp, localDate, until } from './helpers.js';
 
 const T = { sanitizeOps: false, sanitizeResources: false }; // the app uses timers for toasts/debounce
 const today = localDate(0);
@@ -209,3 +209,65 @@ Deno.test({ ...T, name: 'old data from earlier versions still loads' }, () => {
   assertEquals([c.trackers, c.welcomed], [undefined, undefined]);
   assert(c.secret.length === 32);
 });
+
+// ---------------- reminders & updates ----------------
+const connected = { scriptUrl: 'https://script.google.com/macros/s/abc/exec', secret: 's'.repeat(32), goals: [] };
+
+Deno.test({ ...T, name: 'reminders: explains what is needed before they can be turned on' }, () => {
+  const inSafari = bootApp({ hash: '#/settings', push: true, standalone: false });
+  assertStringIncludes(inSafari.text(), 'open Diary Card from your Home Screen');
+  const notConnected = bootApp({ hash: '#/settings', push: true, standalone: true });
+  assertStringIncludes(notConnected.text(), 'Set up Auto-email below');
+  const ready = bootApp({ hash: '#/settings', push: true, standalone: true, config: connected });
+  assert(ready.$('[data-action="push-toggle"]'), 'shows the switch once everything is in place');
+});
+
+Deno.test({ ...T, name: 'reminders: turning on asks permission, subscribes, and registers with the helper' }, async () => {
+  const app = bootApp({ hash: '#/settings', push: true, standalone: true, config: connected });
+  app.click('[data-action="push-toggle"]');
+  await until(() => app.config().pushOn === true);
+  assertEquals(app.calls.subscribe.userVisibleOnly, true);
+  assertEquals(app.calls.subscribe.applicationServerKey.length, 65, 'uncompressed P-256 public key');
+  const req = app.calls.fetch.find((f) => f.body.action === 'push-subscribe');
+  assertEquals(req.body.push.subscription.endpoint, 'https://web.push.apple.com/abc');
+  assert(req.body.push.vapid.d && req.body.push.vapid.publicKey, 'sends the signing key to your own helper');
+  assertEquals(req.body.config.pushOn, true);
+
+  // pick times
+  assertEquals(app.$$('[data-action="push-hour"].on').map((c) => c.textContent), ['12 PM', '6 PM', '9 PM']);
+  app.click('[data-action="push-hour"][data-h="8"]').click('[data-action="push-hour"][data-h="18"]');
+  assertEquals(app.config().pushHours, [8, 12, 21]);
+
+  // turn off
+  app.click('[data-action="push-toggle"]');
+  assertEquals(app.config().pushOn, false);
+  await until(() => app.calls.fetch.some((f) => f.body.action === 'push-unsubscribe'));
+});
+
+Deno.test({ ...T, name: 'reminders: if permission is denied, the switch stays off with a clear message' }, async () => {
+  const app = bootApp({ hash: '#/settings', push: true, standalone: true, permission: 'denied', config: connected });
+  app.click('[data-action="push-toggle"]');
+  await until(() => app.$('#toast').textContent.includes('iPhone Settings'));
+  assertEquals(app.config().pushOn, false);
+  assertEquals(app.calls.subscribe, null);
+});
+
+Deno.test({ ...T, name: 'update banner: appears when a new version is waiting; Update applies it' }, async () => {
+  const app = bootApp({ sw: { waiting: true, controller: true } });
+  await until(() => app.$('#update').hidden === false);
+  assertStringIncludes(app.$('#update').textContent, 'A new version is ready');
+  app.click('[data-action="apply-update"]');
+  assertEquals(app.calls.posted, ['skip-waiting']);
+  navigatorEmit(app, 'controllerchange');
+  assertEquals(app.location.reloads, 1);
+});
+
+Deno.test({ ...T, name: 'update banner: never shows on first install, and never reloads unasked' }, async () => {
+  const app = bootApp({ sw: { waiting: true, controller: false } });
+  await new Promise((r) => setTimeout(r, 10));
+  assertEquals(app.$('#update').hidden, true);
+  navigatorEmit(app, 'controllerchange');
+  assertEquals(app.location.reloads, 0);
+});
+
+function navigatorEmit(app, type) { app.sw.emit(type); }

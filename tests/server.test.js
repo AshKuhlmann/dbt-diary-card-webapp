@@ -93,3 +93,78 @@ Deno.test('pull returns your backup', () => {
   const r = s.post({ action: 'pull', secret: 'A' });
   assertEquals(r.entries['2026-11-28'], entry);
 });
+
+// ---------------- push reminders ----------------
+const subtle = crypto.subtle;
+const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), (c) => c.charCodeAt(0));
+const hex = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
+
+async function vapid() { // generated exactly like the app does
+  const kp = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const jwk = await subtle.exportKey('jwk', kp.privateKey);
+  return { publicKey: b64u(new Uint8Array(await subtle.exportKey('raw', kp.publicKey))), d: jwk.d };
+}
+const subscription = { endpoint: 'https://web.push.apple.com/QGx1Y2t5', keys: { p256dh: 'x', auth: 'y' } };
+const pushConfig = { ...config, pushOn: true, pushHours: [12, 21], appUrl: 'https://ashkuhlmann.github.io/dbt-diary-card-webapp/' };
+
+Deno.test('ECDSA P-256 signing matches the RFC 6979 test vector exactly', async () => {
+  const s = bootServer();
+  const d = s.P256.toBig([...hex('C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721')]);
+  const hash = [...new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode('sample')))];
+  const sig = s.P256.sign(hash, d).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  assertEquals(sig.slice(0, 64), 'EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716');
+  assertEquals(sig.slice(64), 'F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8');
+});
+
+Deno.test('push: VAPID token is valid (verified with WebCrypto) and has the right claims', async () => {
+  const keys = await vapid();
+  const s = bootServer();
+  s.post({ action: 'push-subscribe', secret: 'A', config: pushConfig, push: { subscription, vapid: keys } });
+  for (let i = 0; i < 4; i++) assertEquals(s.post({ action: 'push-test', secret: 'A' }).ok, true);
+  const pub = await subtle.importKey('raw', unb64u(keys.publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  for (const f of s.fetched) {
+    assertEquals(f.url, subscription.endpoint);
+    const m = f.opts.headers.Authorization.match(/^vapid t=([^,]+), k=(.+)$/);
+    assertEquals(m[2], keys.publicKey);
+    const [h, p, sig] = m[1].split('.');
+    const ok = await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, unb64u(sig), new TextEncoder().encode(h + '.' + p));
+    assert(ok, 'signature must verify');
+    const claims = JSON.parse(new TextDecoder().decode(unb64u(p)));
+    assertEquals(claims.aud, 'https://web.push.apple.com');
+    assertEquals(claims.sub, 'https://ashkuhlmann.github.io');
+    const now = Date.now() / 1000;
+    assert(claims.exp > now && claims.exp <= now + 24 * 3600, 'Apple requires exp within 24 hours');
+    assertEquals(f.opts.headers.TTL, '14400');
+  }
+});
+
+Deno.test('push: reminders go out at the chosen hours, once, only while today is empty', async () => {
+  const keys = await vapid();
+  const s = bootServer({ date: '2026-11-25', hour: 11 });
+  s.post({ action: 'push-subscribe', secret: 'A', config: pushConfig, push: { subscription, vapid: keys } });
+  s.hourly();
+  assertEquals(s.fetched.length, 0, 'not a chosen hour');
+  s.clock.hour = 12; s.hourly(); s.hourly();
+  assertEquals(s.fetched.length, 1, 'once per chosen hour');
+  s.post({ action: 'sync', secret: 'A', entries: { '2026-11-25': entry } });
+  s.clock.hour = 21; s.hourly();
+  assertEquals(s.fetched.length, 1, 'stops once the card is filled out');
+  s.clock.date = '2026-11-26'; s.clock.hour = 12; s.hourly();
+  assertEquals(s.fetched.length, 2, 'starts again the next day');
+});
+
+Deno.test('push: turning reminders off stops them; expired subscriptions are cleaned up', async () => {
+  const keys = await vapid();
+  const s = bootServer({ date: '2026-11-25', hour: 12 });
+  s.post({ action: 'push-subscribe', secret: 'A', config: { ...pushConfig, pushOn: false }, push: { subscription, vapid: keys } });
+  s.hourly();
+  assertEquals(s.fetched.length, 0);
+
+  s.post({ action: 'sync', secret: 'A', config: pushConfig });
+  s.setPushCode(410);
+  const r = s.post({ action: 'push-test', secret: 'A' });
+  assertEquals(r.ok, false);
+  assert(!s.props.has('push'), 'a gone subscription is removed');
+  assertEquals(s.post({ action: 'push-test', secret: 'A' }).error, 'Turn on reminders first.');
+});

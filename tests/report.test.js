@@ -69,7 +69,9 @@ Deno.test('HTML card: goal columns, escaping, legend, empty days', () => {
   assert(!html.includes('<b>day</b>'), 'notes must be escaped');
   assertStringIncludes(html, 'did it 1 of 2 days');
   assertStringIncludes(html, 'Wise mind (2)');
-  assertStringIncludes(html, 'Goals: urge 1 (weak) – 5 (strong)');
+  assertStringIncludes(html, 'How to read this card');
+  assertStringIncludes(html, '>Lasting</td>');
+  assertStringIncludes(html, 'Used without trying');
   assertEquals((html.match(/<tr><td/g) || []).length >= 7, true, 'one row per day');
 });
 
