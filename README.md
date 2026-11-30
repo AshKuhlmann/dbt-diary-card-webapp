@@ -22,6 +22,14 @@ A simple, friendly web app for filling out the DBT/ACT skills diary card on your
 
 > Always open it from the Home Screen icon. iOS keeps Home Screen apps' data separate from Safari's.
 
+## Put it on your Mac
+
+1. Open the app's address in **Safari** on your Mac.
+2. Choose **File → Add to Dock** (macOS Sonoma or later). It then opens in its own window, like a Mac app.
+   - In Chrome, use the install icon in the address bar instead.
+
+On a big screen you get a sidebar, two-column layouts, and keyboard shortcuts in the check-in: **→** or **Return** for next, **←** for back, **Esc** to close. The Mac keeps its own entries, separate from your iPhone. To copy entries across, use **Settings → Download a backup** on one device and **Restore from a file** on the other. Reminders work on the Mac in Safari, with or without adding it to the Dock.
+
 ## Turn on auto-email (one time, ~5 minutes, easiest on a computer)
 
 1. In the app, go to **Settings → Copy setup code** (or copy all of [`apps-script/Code.gs`](apps-script/Code.gs)).

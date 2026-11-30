@@ -28,9 +28,9 @@ export async function until(check, ms = 2000) {
   }
 }
 
-export function bootApp({ entries, config, hash = '', fetchImpl, confirmImpl, userAgent = 'test', standalone = false, push = false, permission = 'granted', sw = null } = {}) {
+export function bootApp({ storage, entries, config, hash = '', fetchImpl, confirmImpl, userAgent = 'test', standalone = false, push = false, permission = 'granted', sw = null } = {}) {
   const { window: dom, document } = parseHTML(read('index.html'));
-  const store = new Map();
+  const store = new Map(Object.entries(storage || {}));
   if (entries) store.set('dc.entries', JSON.stringify(entries));
   if (config) store.set('dc.config', JSON.stringify(config));
   const localStorage = {
@@ -127,6 +127,7 @@ export function bootApp({ entries, config, hash = '', fetchImpl, confirmImpl, us
       return app;
     },
     go(h) { location.hash = h; return app; },
+    storage: store,
     entries: () => JSON.parse(store.get('dc.entries') || '{}'),
     config: () => JSON.parse(store.get('dc.config') || '{}'),
   };

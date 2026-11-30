@@ -3,6 +3,8 @@
 (function () {
   'use strict';
   var R = DiaryReport;
+  // Shown once after you tap "Update". Change this line with each release.
+  var WHATS_NEW = 'New: a Mac layout with a sidebar and keyboard shortcuts.';
   var $app = document.getElementById('app');
 
   // ---------------- icons (one consistent line set) ----------------
@@ -28,6 +30,7 @@
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
     scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+    home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
   };
   // Each DBT module has its own icon and a soft color (used only to tell modules apart).
@@ -60,6 +63,12 @@
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+
+  // ---------------- device ----------------
+  var UA = navigator.userAgent || '';
+  var touchMac = /Macintosh/.test(UA) && navigator.maxTouchPoints > 1; // iPadOS reports itself as a Mac
+  var isIOSDevice = /iphone|ipad|ipod/i.test(UA) || touchMac;
+  var isMac = /Macintosh/.test(UA) && !touchMac;
 
   // ---------------- helpers ----------------
   function today() {
@@ -106,10 +115,10 @@
   }
   function dayState(d) { var e = entries[d]; return e && e.done ? 'done' : R.isFilled(e) ? 'partial' : ''; }
   var toastTimer;
-  function toast(msg) {
+  function toast(msg, ms) {
     var t = document.getElementById('toast');
     t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, ms || 2800);
   }
   var DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   function hourLabel(h) { h = +h; return (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM'); }
@@ -165,12 +174,25 @@
   function render() {
     var h = location.hash.replace(/^#\/?/, '').split('/');
     window.scrollTo(0, 0);
+    renderSide(h[0] === 'skills' || h[0] === 'report' || h[0] === 'settings' ? h[0] : 'today');
     if (h[0] === 'day' && h[1]) return renderStep(h[1], h[2] || 'feel');
     if (h[0] === 'skills') return renderSkills(h[1] || today());
     if (h[0] === 'done') return renderDone(h[1] || today());
     if (h[0] === 'report') return renderReport(h[1]);
     if (h[0] === 'settings') return renderSettings();
     return renderHome();
+  }
+  // Sidebar (shown on wide screens such as a Mac; hidden on phones)
+  function renderSide(active) {
+    var el = document.getElementById('side');
+    if (!el) return;
+    var s = streak();
+    el.innerHTML = '<div class="brand"><img src="icons/icon.svg" alt="" width="28" height="28"><span>Diary Card</span></div>' +
+      [['today', '#/', 'home', 'Today'], ['skills', '#/skills', 'book', 'Skills'], ['report', '#/report', 'doc', 'Weekly card'], ['settings', '#/settings', 'settings', 'Settings']]
+        .map(function (l) {
+          return '<button class="side-link' + (active === l[0] ? ' on' : '') + '" data-go="' + l[1] + '"' + (active === l[0] ? ' aria-current="page"' : '') + '>' + icon(l[2]) + '<span>' + l[3] + '</span></button>';
+        }).join('') +
+      '<p class="side-foot">' + (s ? '<b class="side-streak">' + s + '</b> day streak' : 'Fill out today to start a streak') + '</p>';
   }
   function paint(html) { $app.innerHTML = '<div class="view">' + html + '</div>'; }
 
@@ -187,7 +209,7 @@
       '<p class="caption">' + esc(R.pretty(t)) + '</p></div>' +
       '<button class="icon-btn" data-go="#/settings" aria-label="Settings">' + icon('settings') + '</button></div>';
 
-    html += '<div class="card pad today"><p class="eyebrow">Today</p>';
+    html += '<div class="home-grid"><div class="home-today"><p class="section-label">Today</p><div class="card pad today">';
     if (done) {
       html += '<h2 class="headline">Your card is filled out</h2><p class="body-2">Nice work. You can still make changes.</p>' +
         '<button class="btn secondary" data-go="#/day/' + t + '/feel">Edit today</button>';
@@ -198,31 +220,33 @@
       html += '<h2 class="headline">How was today?</h2><p class="body-2">About two minutes. Just tap.</p>' +
         '<button class="btn" data-go="#/day/' + t + '/feel">Fill out today’s card</button>';
     }
-    html += '</div>';
+    html += '</div></div>';
 
     // Progress: stats + month calendar
     var month = homeMonth || t.slice(0, 7);
     var monthDays = Object.keys(entries).filter(function (d) { return d.slice(0, 7) === month && R.isFilled(entries[d]); }).length;
-    html += '<p class="section-label">Progress</p><div class="card">' +
+    html += '<div class="home-progress"><p class="section-label">Progress</p><div class="card">' +
       '<div class="stats">' +
       stat(s, 'day streak') +
       stat(Math.max(bestStreak(), s), 'best streak') +
       stat(monthDays, month === t.slice(0, 7) ? 'this month' : MONTHS_FULL[+month.slice(5) - 1].slice(0, 3)) +
-      '</div>' + calendar(month, t) + '</div>';
+      '</div>' + calendar(month, t) + '</div></div>';
 
-    var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    if (isIOS && !navigator.standalone) {
-      html += '<p class="section-label">Tip</p><div class="card tip">' + icon('share') +
-        '<p class="body-2">Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b> to open this like an app.</p></div>';
+    if (isIOSDevice && !isStandalone()) {
+      html += '<div class="home-tip"><p class="section-label">Tip</p><div class="card tip">' + icon('share') +
+        '<p class="body-2">Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b> to open this like an app.</p></div></div>';
+    } else if (isMac && !isStandalone()) {
+      html += '<div class="home-tip"><p class="section-label">Tip</p><div class="card tip">' + icon('share') +
+        '<p class="body-2">In Safari, choose <b>File → Add to Dock</b> to open this like a Mac app.</p></div></div>';
     }
 
     var usedToday = (e && e.skills ? e.skills.length : 0);
-    html += '<p class="section-label">More</p><div class="card list">' +
+    html += '<div class="home-more"><p class="section-label">More</p><div class="card list">' +
       listItem('#/skills', 'book', 'Skills', usedToday ? usedToday + ' used today' : 'What each skill means · mark what you used') +
       listItem('#/report', 'doc', 'Weekly card', 'Preview, email, or save as PDF') +
       listItem('#/settings', 'mail', 'Auto-email', autoSummary()) +
       listItem('#/settings', 'target', 'Goals', namedGoals().length ? namedGoals().map(function (g) { return g.label; }).join(', ') : 'Add the goals from your card') +
-      '</div>';
+      '</div></div></div>';
 
     paint(html);
   }
@@ -367,6 +391,7 @@
       html += '<textarea id="notes" placeholder="Write a few words, or tap the microphone on your keyboard to speak.">' + esc(e.notes || '') + '</textarea>';
     }
 
+    html += '<p class="kbd-hint"><kbd>→</kbd> next &nbsp; <kbd>←</kbd> back &nbsp; <kbd>esc</kbd> close</p>';
     var last = idx === STEPS.length - 1;
     html += '<div class="bar"><div class="inner">' +
       (idx > 0 ? '<button class="btn secondary back" data-action="prev" aria-label="Back">' + icon('left') + '</button>' : '') +
@@ -415,6 +440,7 @@
     html += '<div class="jump" role="navigation" aria-label="Skill modules">' + R.MODULES.map(function (m) {
       return '<button class="jump-btn" data-action="jump" data-m="' + m.id + '">' + moduleTile(m.id) + esc(m.short) + '</button>';
     }).join('') + '</div>';
+    html += '<div class="modules">';
     R.MODULES.forEach(function (m) {
       var skills = R.SKILLS.filter(function (s) { return s.m === m.id; });
       var count = skills.filter(function (s) { return (e.skills || []).indexOf(s.n) >= 0; }).length;
@@ -429,6 +455,7 @@
       });
       html += '</section>';
     });
+    html += '</div>';
     paint(html);
     $app.dataset.day = d;
   }
@@ -527,8 +554,10 @@
 
   function renderReminders() {
     var c = config, h = '<p class="section-label">Reminders</p><div class="card pad">';
-    if (!pushSupported() || !isStandalone()) {
+    if (isIOSDevice && !isStandalone()) {
       h += '<p class="body-2">Reminder notifications work when you open Diary Card from your Home Screen, on iOS 16.4 or later.</p>';
+    } else if (!pushSupported()) {
+      h += '<p class="body-2">This browser can’t show reminder notifications. On a Mac, use Safari.</p>';
     } else if (!c.scriptUrl) {
       h += '<p class="body-2">Reminders are sent by the same free Google helper as auto-email. Set up <b>Auto-email</b> below, then turn reminders on here.</p>';
     } else {
@@ -577,6 +606,7 @@
         .then(function () { return pm.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(keys.publicKey) }); })
         .then(function (sub) {
           config.pushOn = true;
+          store('dc.pushEndpoint', sub.toJSON().endpoint);
           return api('push-subscribe', { push: { subscription: sub.toJSON(), vapid: keys } });
         });
     }).then(function () {
@@ -589,7 +619,7 @@
 
   function disablePush() {
     config.pushOn = false; saveConfig(false); renderSettings();
-    api('push-unsubscribe').catch(function () {});
+    api('push-unsubscribe', { endpoint: load('dc.pushEndpoint', null) }).catch(function () {});
     navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
       .then(function (sub) { return sub && sub.unsubscribe(); }).catch(function () {});
     toast('Reminders are off');
@@ -761,9 +791,9 @@
       window.scrollTo(0, y2);
     } else if (a === 'push-test') {
       toast('Sending…');
-      api('push-test').then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(function (err) { toast(err.message); });
+      api('push-test', { endpoint: load('dc.pushEndpoint', null) }).then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(function (err) { toast(err.message); });
     } else if (a === 'apply-update') {
-      if (waitingWorker) { updating = true; waitingWorker.postMessage('skip-waiting'); }
+      applyUpdate();
     } else if (a === 'copy-code') {
       copyCode();
     } else if (a === 'connect') {
@@ -784,6 +814,22 @@
       if (!confirm('Merge your Google backup into this device?')) return;
       api('pull').then(function (j) { mergeEntries(j.entries || {}); toast('Restored'); }).catch(function (err) { toast(err.message); });
     }
+  });
+
+  // Keyboard shortcuts (handy on a Mac): → / Return next, ← back, Esc close.
+  document.addEventListener('keydown', function (ev) {
+    var tag = ev.target && ev.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var h = location.hash;
+    if (ev.key === 'Escape') {
+      var nav = $app.querySelector('.topbar .icon-btn.nav');
+      if (nav) { ev.preventDefault(); nav.click(); }
+      return;
+    }
+    if (h.indexOf('#/day/') !== 0 || (ev.key === 'Enter' && tag === 'BUTTON')) return;
+    var target = ev.key === 'ArrowRight' || ev.key === 'Enter' ? $app.querySelector('[data-action="next"], [data-action="finish"]')
+      : ev.key === 'ArrowLeft' ? $app.querySelector('[data-action="prev"]') : null;
+    if (target) { ev.preventDefault(); target.click(); }
   });
 
   function mergeEntries(incoming) {
@@ -857,6 +903,21 @@
       '<button class="btn sm" data-action="apply-update">Update</button></div>';
     el.hidden = false;
   }
+  // Tap "Update": show progress, switch to the new version, reload, then confirm.
+  function applyUpdate() {
+    if (updating) return;
+    updating = true;
+    var el = document.getElementById('update');
+    el.querySelector('.headline').textContent = 'Updating…';
+    el.querySelector('button').disabled = true;
+    store('dc.justUpdated', true);
+    if (waitingWorker) waitingWorker.postMessage('skip-waiting');
+    setTimeout(function () { location.reload(); }, 2500); // fallback if the switch is slow
+  }
+  if (load('dc.justUpdated', false)) {
+    try { localStorage.removeItem('dc.justUpdated'); } catch (e) { /* ignore */ }
+    setTimeout(function () { toast('Updated. ' + WHATS_NEW, 5000); }, 300);
+  }
   if (navigator.serviceWorker && location.protocol !== 'file:') {
     var sw = navigator.serviceWorker;
     sw.register('sw.js').then(function (reg) {
@@ -869,7 +930,7 @@
       document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () {}); });
     }).catch(function () {});
     // Reload once the new version takes over — but only when you asked for it.
-    sw.addEventListener('controllerchange', function () { if (updating) { updating = false; location.reload(); } });
+    sw.addEventListener('controllerchange', function () { if (updating) location.reload(); });
   }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') { if (!location.hash || location.hash === '#/') renderHome(); scheduleSync(); }

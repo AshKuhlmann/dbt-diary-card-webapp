@@ -87,18 +87,21 @@ function doPost(e) {
     }
     if (req.action === 'push-subscribe') {
       if (!req.push || !req.push.subscription || !req.push.vapid) return json_({ ok: false, error: 'Missing subscription' });
-      p.setProperty('push', JSON.stringify(req.push));
+      var subs = getPushes_().filter(function (x) { return x.subscription.endpoint !== req.push.subscription.endpoint; });
+      subs.push(req.push);
+      savePushes_(subs.slice(-5)); // one per device (iPhone, Mac, …)
       return json_({ ok: true });
     }
     if (req.action === 'push-unsubscribe') {
-      p.deleteProperty('push');
+      savePushes_(req.endpoint ? getPushes_().filter(function (x) { return x.subscription.endpoint !== req.endpoint; }) : []);
       return json_({ ok: true });
     }
     if (req.action === 'push-test') {
-      var push = getPush_();
-      if (!push) return json_({ ok: false, error: 'Turn on reminders first.' });
-      var code = sendPush_(push, cfg);
-      return code >= 200 && code < 300 ? json_({ ok: true }) : json_({ ok: false, error: 'The notification service replied ' + code + '. Try turning reminders off and on again.' });
+      var targets = req.endpoint ? getPushes_().filter(function (x) { return x.subscription.endpoint === req.endpoint; }) : getPushes_();
+      if (!targets.length) return json_({ ok: false, error: 'Turn on reminders first.' });
+      var codes = targets.map(function (x) { return sendPush_(x, cfg); });
+      var good = codes.some(function (c) { return c >= 200 && c < 300; });
+      return good ? json_({ ok: true }) : json_({ ok: false, error: 'The notification service replied ' + codes.join(', ') + '. Try turning reminders off and on again.' });
     }
     if (req.action === 'pull') {
       return json_({ ok: true, entries: getEntries_(), config: cfg });
@@ -165,10 +168,10 @@ function hourly() {
   // 2) Push reminders at the chosen hours, only while today's card is still empty
   var hours = (cfg.pushHours || []).map(Number);
   if (cfg.pushOn && hours.indexOf(hour) >= 0) {
-    var push = getPush_(), stamp = today + '@' + hour;
-    if (push && p.getProperty('lastPush') !== stamp && !DiaryReport.isFilled(getEntries_()[today])) {
+    var pushes = getPushes_(), stamp = today + '@' + hour;
+    if (pushes.length && p.getProperty('lastPush') !== stamp && !DiaryReport.isFilled(getEntries_()[today])) {
       p.setProperty('lastPush', stamp);
-      sendPush_(push, cfg);
+      pushes.forEach(function (x) { sendPush_(x, cfg); });
     }
   }
 
@@ -195,7 +198,16 @@ function hourly() {
 // Sends an empty Web Push "tickle"; the app's service worker shows the reminder text.
 // Web Push requires a VAPID token signed with ES256 (ECDSA P-256 + SHA-256). Apps Script
 // has no ECDSA, so a small, deterministic (RFC 6979) implementation follows.
-function getPush_() { var v = props_().getProperty('push'); return v ? JSON.parse(v) : null; }
+function getPushes_() {
+  var v = props_().getProperty('push');
+  if (!v) return [];
+  var list = JSON.parse(v);
+  return Array.isArray(list) ? list : [list]; // older versions stored a single subscription
+}
+function savePushes_(list) {
+  if (list.length) props_().setProperty('push', JSON.stringify(list));
+  else props_().deleteProperty('push');
+}
 
 function sendPush_(push, cfg) {
   var endpoint = push.subscription.endpoint;
@@ -209,7 +221,9 @@ function sendPush_(push, cfg) {
     muteHttpExceptions: true
   });
   var code = res.getResponseCode();
-  if (code === 404 || code === 410) props_().deleteProperty('push'); // subscription expired
+  if (code === 404 || code === 410) { // this device's subscription expired
+    savePushes_(getPushes_().filter(function (x) { return x.subscription.endpoint !== endpoint; }));
+  }
   return code;
 }
 

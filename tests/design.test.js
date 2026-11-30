@@ -51,6 +51,7 @@ Deno.test('every icon used exists, and every icon defined is used', () => {
   const used = new Set([
     ...[...app.matchAll(/icon\('(\w+)'\)/g)].map((m) => m[1]),
     ...[...app.matchAll(/listItem\('[^']*', '(\w+)'/g)].map((m) => m[1]),
+    ...[...app.matchAll(/\['\w+', '#\/[^']*', '(\w+)'/g)].map((m) => m[1]), // sidebar links
     ...[...(app.match(/MODULE_ICON = \{([^}]*)\}/)[1]).matchAll(/'(\w+)'/g)].map((m) => m[1]),
   ]);
   for (const u of used) assert(defined.has(u), `icon('${u}') is not defined`);

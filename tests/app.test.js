@@ -214,7 +214,7 @@ Deno.test({ ...T, name: 'old data from earlier versions still loads' }, () => {
 const connected = { scriptUrl: 'https://script.google.com/macros/s/abc/exec', secret: 's'.repeat(32), goals: [] };
 
 Deno.test({ ...T, name: 'reminders: explains what is needed before they can be turned on' }, () => {
-  const inSafari = bootApp({ hash: '#/settings', push: true, standalone: false });
+  const inSafari = bootApp({ hash: '#/settings', push: true, standalone: false, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' });
   assertStringIncludes(inSafari.text(), 'open Diary Card from your Home Screen');
   const notConnected = bootApp({ hash: '#/settings', push: true, standalone: true });
   assertStringIncludes(notConnected.text(), 'Set up Auto-email below');
@@ -258,8 +258,17 @@ Deno.test({ ...T, name: 'update banner: appears when a new version is waiting; U
   assertStringIncludes(app.$('#update').textContent, 'A new version is ready');
   app.click('[data-action="apply-update"]');
   assertEquals(app.calls.posted, ['skip-waiting']);
+  assertEquals(app.$('#update .headline').textContent, 'Updating…', 'shows that something is happening');
+  assert(app.$('#update button').disabled, 'cannot be tapped twice');
+  assertEquals(app.storage.get('dc.justUpdated'), 'true');
   navigatorEmit(app, 'controllerchange');
   assertEquals(app.location.reloads, 1);
+});
+
+Deno.test({ ...T, name: 'after updating, the app confirms it and says what is new' }, async () => {
+  const app = bootApp({ storage: { 'dc.justUpdated': 'true' } });
+  await until(() => app.$('#toast').textContent.startsWith('Updated.'));
+  assert(!app.storage.has('dc.justUpdated'), 'only shown once');
 });
 
 Deno.test({ ...T, name: 'update banner: never shows on first install, and never reloads unasked' }, async () => {
@@ -291,4 +300,32 @@ Deno.test({ ...T, name: 'every sub-page has a top bar with a clear way back' }, 
     assert(bar, hash + ' has a top bar');
     assert(bar.querySelector('.icon-btn.nav'), hash + ' has a filled back/close button');
   }
+});
+
+Deno.test({ ...T, name: 'Mac: Add to Dock tip, and reminders work in Safari without installing' }, () => {
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+  const home = bootApp({ userAgent: mac });
+  assertStringIncludes(home.text(), 'Add to Dock');
+  const settings = bootApp({ hash: '#/settings', userAgent: mac, push: true, standalone: false, config: connected });
+  assert(settings.$('[data-action="push-toggle"]'), 'Mac Safari supports notifications without installing');
+});
+
+Deno.test({ ...T, name: 'sidebar: shows the main sections and highlights where you are' }, () => {
+  const app = bootApp({ hash: '#/skills' });
+  assertEquals(app.$$('#side .side-link').map((l) => l.textContent), ['Today', 'Skills', 'Weekly card', 'Settings']);
+  assertEquals(app.$('#side .side-link.on').textContent, 'Skills');
+  app.click(app.$$('#side .side-link')[2]);
+  assertEquals(app.location.hash, '#/report');
+  assertEquals(app.$('#side .side-link.on').textContent, 'Weekly card');
+});
+
+Deno.test({ ...T, name: 'keyboard: arrows move through the check-in, Esc closes' }, () => {
+  const app = bootApp({ hash: '#/day/' + today + '/feel' });
+  const key = (k) => app.document.dispatchEvent(Object.assign(new app.document.defaultView.Event('keydown', { bubbles: true }), { key: k }));
+  key('ArrowRight');
+  assertStringIncludes(app.text(), '2 of 5');
+  key('ArrowLeft');
+  assertStringIncludes(app.text(), '1 of 5');
+  key('Escape');
+  assertEquals(app.location.hash, '#/');
 });
