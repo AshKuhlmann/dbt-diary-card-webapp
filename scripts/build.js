@@ -1,3 +1,12 @@
+/*
+ * DBT Diary Card
+ * Copyright (C) 2026 Ash Kuhlmann
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU Affero General Public License as published by the Free Software Foundation, either version 3
+ * of the License, or (at your option) any later version. See the LICENSE file for details.
+ */
 // Build step (run `deno task build` after changing app files):
 //  1. regenerates apps-script/Code.gs from server.gs + report.js
 //  2. stamps sw.js with a version derived from the app files, so phones always get an "Update" prompt

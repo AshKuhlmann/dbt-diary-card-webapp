@@ -1,6 +1,15 @@
+/*
+ * DBT Diary Card
+ * Copyright (C) 2026 Ash Kuhlmann
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU Affero General Public License as published by the Free Software Foundation, either version 3
+ * of the License, or (at your option) any later version. See the LICENSE file for details.
+ */
 // Offline support, update flow, and reminder notifications.
 // CACHE is stamped by `deno task build` from the files' contents, so every change triggers an update.
-var CACHE = 'diary-card-fce2c0c870';
+var CACHE = 'diary-card-5df60e2ffe';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'report.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 // Install: download a fresh copy of every file. Wait (no skipWaiting) so the app can offer "Update".

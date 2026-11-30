@@ -329,3 +329,14 @@ Deno.test({ ...T, name: 'keyboard: arrows move through the check-in, Esc closes'
   key('Escape');
   assertEquals(app.location.hash, '#/');
 });
+
+Deno.test({ ...T, name: 'no empty space to scroll into: bottom padding only where there is a bottom bar' }, () => {
+  const app = bootApp();
+  assert(!app.$('#app').classList.contains('with-bar'), 'home has no bottom bar');
+  assertStringIncludes(app.$('footer.legal').textContent, 'GNU AGPL v3');
+  app.go('#/day/' + today + '/feel');
+  assert(app.$('#app').classList.contains('with-bar'));
+  app.go('#/settings');
+  assert(!app.$('#app').classList.contains('with-bar'));
+  assertStringIncludes(app.$('footer.legal').textContent, 'stored on this device');
+});

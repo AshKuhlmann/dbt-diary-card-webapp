@@ -81,4 +81,10 @@ Run `deno task test`. GitHub runs the same tests on every push.
   - offline cache and phone basics are complete
   - `Code.gs` is in sync with its sources
 
-Based on the BRTC Diary Card © 1999 Marsha M. Linehan, Ph.D. This is a personal tracking tool, not medical advice. In crisis in the US? Call or text **988**.
+## License
+
+Copyright (C) 2026 Ash Kuhlmann.
+
+DBT Diary Card is free software under the [GNU Affero General Public License v3.0 or later](LICENSE). You may use, study, share and change it. If you share it, or run a modified version for other people (including as a website), you must keep the copyright and license notices and make your source code available under the same license.
+
+The diary card it's based on is the BRTC Diary Card © 1999 Marsha M. Linehan, Ph.D. This is a personal tracking tool, not medical advice. In crisis in the US? Call or text **988**.

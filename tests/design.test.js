@@ -101,3 +101,10 @@ Deno.test('phone basics: viewport, home-screen app tags, safe areas, 16px inputs
   const inputRule = css.match(/textarea, input\[type=text\][^{]*\{([^}]*)\}/);
   assert(inputRule && /font-size:\s*16px/.test(inputRule[1]), 'inputs under 16px make iOS zoom in');
 });
+
+Deno.test('license: AGPL-3.0 text present and every source file keeps its notice', () => {
+  assert(read('LICENSE').includes('GNU AFFERO GENERAL PUBLIC LICENSE'));
+  for (const f of ['app.js', 'report.js', 'sw.js', 'styles.css', 'index.html', 'apps-script/server.gs', 'scripts/build.js']) {
+    assert(read(f).includes('SPDX-License-Identifier: AGPL-3.0-or-later'), f + ' is missing its license notice');
+  }
+});

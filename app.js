@@ -1,10 +1,19 @@
+/*
+ * DBT Diary Card
+ * Copyright (C) 2026 Ash Kuhlmann
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU Affero General Public License as published by the Free Software Foundation, either version 3
+ * of the License, or (at your option) any later version. See the LICENSE file for details.
+ */
 /* DBT Diary Card — app logic. Everything is stored on this device (localStorage).
  * Optional: syncs to your own Google Apps Script so it can email your therapist. */
 (function () {
   'use strict';
   var R = DiaryReport;
   // Shown once after you tap "Update". Change this line with each release.
-  var WHATS_NEW = 'New: a Mac layout with a sidebar and keyboard shortcuts.';
+  var WHATS_NEW = 'New: a Mac layout, and no more empty space at the bottom of pages.';
   var $app = document.getElementById('app');
 
   // ---------------- icons (one consistent line set) ----------------
@@ -194,7 +203,15 @@
         }).join('') +
       '<p class="side-foot">' + (s ? '<b class="side-streak">' + s + '</b> day streak' : 'Fill out today to start a streak') + '</p>';
   }
-  function paint(html) { $app.innerHTML = '<div class="view">' + html + '</div>'; }
+  function paint(html) {
+    $app.innerHTML = '<div class="view">' + html + '</div>';
+    $app.classList.toggle('with-bar', html.indexOf('class="bar"') >= 0); // room for the bottom bar only when there is one
+  }
+  function legal(extra) {
+    return '<footer class="legal">' + (extra ? extra + '<br>' : '') +
+      '© 2026 Ash Kuhlmann · Free software under the <a href="https://github.com/AshKuhlmann/dbt-diary-card-webapp/blob/main/LICENSE" target="_blank" rel="noopener">GNU AGPL v3</a><br>' +
+      'Based on the BRTC Diary Card © 1999 Marsha M. Linehan, Ph.D.<br>Not medical advice. In crisis in the US, call or text 988.</footer>';
+  }
 
   // ---------------- HOME ----------------
   function renderHome() {
@@ -247,6 +264,7 @@
       listItem('#/settings', 'mail', 'Auto-email', autoSummary()) +
       listItem('#/settings', 'target', 'Goals', namedGoals().length ? namedGoals().map(function (g) { return g.label; }).join(', ') : 'Add the goals from your card') +
       '</div></div></div>';
+    html += legal();
 
     paint(html);
   }
@@ -693,8 +711,7 @@
       (connected ? '<button class="list-item" data-action="pull"><span class="tile">' + icon('restore') + '</span><span class="txt"><span class="headline">Restore from Google</span></span></button>' : '') +
       '</div><input type="file" id="import-file" accept="application/json,.json" hidden>';
 
-    html += '<p class="caption" style="text-align:center;margin:32px 16px 0;color:var(--ink-3)">Your entries are stored on this device' + (connected ? ' and in your Google account' : '') + '.<br>' +
-      'Based on the BRTC Diary Card © 1999 Marsha M. Linehan, Ph.D.<br>Not medical advice. In crisis in the US, call or text 988.</p>';
+    html += legal('Your entries are stored on this device' + (connected ? ' and in your Google account' : '') + '.');
 
     paint(html);
   }
