@@ -1,0 +1,211 @@
+// End-to-end behaviour: drive the real app.js like a user would (tap, type, navigate).
+import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
+import { bootApp, localDate } from './helpers.js';
+
+const T = { sanitizeOps: false, sanitizeResources: false }; // the app uses timers for toasts/debounce
+const today = localDate(0);
+const seg = (app, label, n) => app.$$('.seg button').find((b) => b.getAttribute('aria-label')?.startsWith(n + ', ') && b.closest('.q').textContent.includes(label));
+
+Deno.test({ ...T, name: 'first launch: friendly home with a clear next step' }, () => {
+  const app = bootApp();
+  const text = app.text();
+  assertStringIncludes(text, 'How was today?');
+  assertStringIncludes(text, 'Fill out today’s card');
+  assertStringIncludes(text, 'Add the goals from your card');
+  assertEquals(app.$$('.stat-num').map((n) => n.textContent), ['0', '0', '0']);
+  assert(app.$('.cal-day.is-today'), 'today is outlined in the calendar');
+});
+
+Deno.test({ ...T, name: 'complete check-in: feelings → goals → skills → rating → notes → saved' }, () => {
+  const app = bootApp();
+  app.clickText('Fill out today’s card');
+  assertStringIncludes(app.text(), '1 of 5');
+
+  // Feelings: tap, see the meaning, tap again to clear, then fill the rest with 0
+  app.click(seg(app, 'Anxiety', 3));
+  assertStringIncludes(app.$('.q').textContent, 'Intense, brief');
+  app.click(seg(app, 'Anxiety', 3));
+  assertEquals(app.entries()[today].emotions.anxiety, null);
+  app.click(seg(app, 'Anxiety', 4)).clickText('Set the rest to 0');
+  assertEquals(app.entries()[today].emotions, { anxiety: 4, loneliness: 0, sadness: 0, shame: 0, anger: 0, bored: 0, joy: 0 });
+
+  // Goals: add one right in the step, then answer it
+  app.clickText('Next');
+  assertStringIncludes(app.text(), 'Add your goals');
+  app.type('#new-goal', 'Smoking').clickText('Add goal');
+  assertEquals(app.config().goals.map((g) => g.label), ['Smoking']);
+  const gid = app.config().goals[0].id;
+  app.click(app.$$('.sub .seg.n5 button')[3]).clickText('Yes');
+  assertEquals(app.entries()[today].goals[gid], { urge: 4, did: true });
+
+  // Skills
+  app.clickText('Next').clickText('Wise mind').clickText('Opposite action');
+  assertEquals(app.entries()[today].skills, [3, 28]);
+  assert(app.$$('.chip.on').length === 2);
+
+  // Rating
+  app.clickText('Next');
+  app.click(app.$$('.option')[5]);
+  assertEquals(app.entries()[today].skillsRating, 5);
+
+  // Notes + save
+  app.clickText('Next');
+  app.$('#notes').value = 'Went for a walk.';
+  app.clickText('Save');
+  const e = app.entries()[today];
+  assertEquals([e.done, e.notes], [true, 'Went for a walk.']);
+  assertStringIncludes(app.text(), 'Saved');
+
+  // Home reflects it
+  app.clickText('Done');
+  assertStringIncludes(app.text(), 'Your card is filled out');
+  assert(app.$('.cal-day.done.is-today'), 'today is filled in on the calendar');
+  assertEquals(app.$$('.stat-num')[0].textContent, '1');
+});
+
+Deno.test({ ...T, name: 'back keeps answers; future days are not allowed' }, () => {
+  const app = bootApp({ hash: '#/day/' + today + '/skills' });
+  app.clickText('Self-soothe').click('[data-action="prev"]');
+  assertStringIncludes(app.text(), '2 of 5');
+  app.click('[data-action="next"]');
+  assert(app.$$('.chip.on').some((c) => c.textContent.includes('Self-soothe')));
+  assert(app.$('[data-action="shift-day"][data-n="1"]').hasAttribute('disabled'));
+
+  app.go('#/day/' + localDate(3) + '/feel');
+  assertEquals(app.location.hash, '#/'); // redirected home
+  assertStringIncludes(app.text(), 'Progress');
+});
+
+Deno.test({ ...T, name: 'progress: streaks, best streak, joined calendar runs, milestones' }, () => {
+  const entries = {};
+  for (const off of [-9, -8, -7, -6, -5, -3, -2, -1, 0]) entries[localDate(off)] = { done: true, emotions: { joy: 3 } };
+  const app = bootApp({ entries });
+  const [streak, best] = app.$$('.stat-num').map((n) => +n.textContent);
+  assertEquals([streak, best], [4, 5]);
+  assert(app.$$('.cal-cell.run-l, .cal-cell.run-r').length > 0, 'consecutive days join into a band');
+
+  const fresh = {};
+  for (const off of [-2, -1]) fresh[localDate(off)] = { done: true };
+  const app2 = bootApp({ entries: fresh, hash: '#/day/' + today + '/notes' });
+  app2.clickText('Save');
+  assertStringIncludes(app2.text(), 'Three days in a row');
+});
+
+Deno.test({ ...T, name: 'calendar month navigation stops at the current month' }, () => {
+  const app = bootApp();
+  assert(app.$('[data-action="month"][aria-label="Next month"]').hasAttribute('disabled'));
+  const current = app.$('.cal-head .headline').textContent;
+  app.click('[data-action="month"][aria-label="Previous month"]');
+  assert(app.$('.cal-head .headline').textContent !== current);
+  assert(!app.$('[data-action="month"][aria-label="Next month"]').hasAttribute('disabled'));
+  assert(!app.$('.cal-day.is-today'));
+});
+
+Deno.test({ ...T, name: 'catch-up only mentions days after you started' }, () => {
+  const newUser = bootApp({ hash: '#/day/' + today + '/notes' });
+  newUser.clickText('Save');
+  assert(!newUser.text().includes('Catch up?'), 'no nagging on day one');
+
+  const app = bootApp({ entries: { [localDate(-3)]: { done: true } }, hash: '#/day/' + today + '/notes' });
+  app.clickText('Save');
+  assertStringIncludes(app.text(), 'Catch up?');
+  app.click(app.$$('.card .btn.secondary').find((b) => b.textContent.startsWith('Fill in')));
+  assertStringIncludes(app.location.hash, localDate(-1));
+});
+
+Deno.test({ ...T, name: 'skills reference: all 29 with descriptions, mark used, back returns' }, () => {
+  const app = bootApp({ hash: '#/day/' + today + '/skills' });
+  app.clickText('What each skill means');
+  const rows = app.$$('.skill-row');
+  assertEquals(rows.length, 29);
+  assert(rows.every((r) => r.querySelector('.caption').textContent.length > 5), 'every skill has a description');
+
+  app.click(rows.find((r) => r.textContent.includes('Radical acceptance')));
+  assertEquals(app.entries()[today].skills, [17]);
+  assertStringIncludes(app.text(), '1 used');
+  assert(app.$('[data-action="skills-day"][data-n="1"]').hasAttribute('disabled'));
+
+  app.click('[data-action="back"]');
+  assertEquals(app.location.hash, '#/day/' + today + '/skills');
+  assert(app.$$('.chip.on').some((c) => c.textContent.includes('Radical acceptance')), 'shared with the check-in');
+});
+
+Deno.test({ ...T, name: 'skills reference can log a past day without leaving the page' }, () => {
+  const app = bootApp({ hash: '#/skills' });
+  app.click('[data-action="skills-day"][data-n="-1"]');
+  assertStringIncludes(app.text(), 'Yesterday');
+  app.click(app.$$('.skill-row')[0]);
+  assertEquals(app.entries()[localDate(-1)].skills, [1]);
+});
+
+Deno.test({ ...T, name: 'settings: goals, therapist, session day persist; empty goals are ignored' }, () => {
+  const app = bootApp({ hash: '#/settings' });
+  app.clickText('Add goal');
+  app.type('[data-goal="0"]', 'Reach out to friends');
+  app.clickText('Add goal'); // leave the second one blank
+  app.type('[data-cfg="therapistEmail"]', ' lee@example.com ');
+  app.type('[data-cfg="sessionDay"]', '2', 'change');
+  const c = app.config();
+  assertEquals(c.goals.length, 2);
+  assertEquals([c.therapistEmail, c.sessionDay], ['lee@example.com', '2']);
+
+  app.go('#/day/' + today + '/goals');
+  assertEquals(app.$$('.q .headline').map((h) => h.textContent), ['Reach out to friends']);
+
+  app.go('#/settings');
+  app.click('[data-action="del-goal"][data-i="0"]');
+  assertEquals(app.config().goals.length, 1);
+});
+
+Deno.test({ ...T, name: 'weekly card: preview, email via Mail app, PDF' }, () => {
+  const app = bootApp({
+    entries: { [today]: { emotions: { anxiety: 2 }, done: true } },
+    config: { name: 'Ash', therapistName: 'Dr. Lee', therapistEmail: 'lee@example.com', goals: [], secret: 's' },
+    hash: '#/report',
+  });
+  assertStringIncludes(app.text(), 'DBT/ACT Skills Diary Card');
+  app.clickText('Send to Dr. Lee');
+  assert(app.location.lastHref.startsWith('mailto:lee%40example.com?subject='), 'opens Mail without the Google helper');
+  app.click('[data-action="print"]');
+  assertStringIncludes(app.$('#print-area').innerHTML, 'Daily ratings');
+});
+
+Deno.test({ ...T, name: 'weekly card without a therapist email sends you to Settings' }, () => {
+  const app = bootApp({ hash: '#/report' });
+  app.click('[data-action="email"]');
+  assertEquals(app.location.hash, '#/settings');
+});
+
+Deno.test({ ...T, name: 'auto-email: connect sends a test, then sends with your secret' }, async () => {
+  const app = bootApp({ hash: '#/settings' });
+  app.type('#script-url', 'https://example.com/nope').clickText('Connect');
+  assertEquals(app.calls.fetch.length, 0, 'rejects non-Google URLs');
+
+  app.type('#script-url', 'https://script.google.com/macros/s/abc/exec').clickText('Connect');
+  await new Promise((r) => setTimeout(r, 0));
+  const req = app.calls.fetch[0];
+  assertEquals(req.body.action, 'test');
+  assert(req.body.secret && req.body.secret.length === 32);
+  assertEquals(req.body.config.scriptUrl, undefined, 'never sends the URL or secret inside config');
+  assertEquals(req.body.config.secret, undefined);
+  assertEquals(app.config().scriptUrl, 'https://script.google.com/macros/s/abc/exec');
+  assertStringIncludes(app.text(), 'Connected to your Google account');
+});
+
+Deno.test({ ...T, name: 'user text is always escaped in the UI' }, () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const app = bootApp({ config: { name: evil, goals: [{ id: 'g', label: evil }], secret: 's' }, hash: '#/day/' + today + '/goals' });
+  assert(!app.$('#app').innerHTML.includes('<img'), 'goal label');
+  app.go('#/');
+  assert(!app.$('#app').innerHTML.includes('<img'), 'name on home');
+  app.go('#/report');
+  assert(!app.$('#app').innerHTML.includes('<img'), 'report');
+});
+
+Deno.test({ ...T, name: 'old data from earlier versions still loads' }, () => {
+  const app = bootApp({ config: { name: 'Ash', trackers: [{ id: 't1', label: 'x', type: 'yn' }], welcomed: true } });
+  const c = app.config();
+  assertEquals(c.goals, []);
+  assertEquals([c.trackers, c.welcomed], [undefined, undefined]);
+  assert(c.secret.length === 32);
+});

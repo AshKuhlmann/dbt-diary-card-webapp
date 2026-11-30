@@ -37,10 +37,25 @@ On your iPhone, open **Shortcuts → Automation → + → Time of Day** (e.g. 9 
 
 ## Development
 
-Plain HTML/CSS/JS. There's no build step for the app.
+Plain HTML, CSS and JS. The app has no build step.
 
-- `report.js` holds the shared skill list and the report builder. Both the app and the Apps Script use it.
-- `apps-script/server.gs` is the email helper. After editing it or `report.js`, run `./scripts/build-apps-script.sh` to regenerate `apps-script/Code.gs`.
-- To run locally: `python3 -m http.server` and open http://localhost:8000.
+- `report.js` holds the shared skill list, descriptions, and the card builder. The app and the email script both use it.
+- `apps-script/server.gs` is the email helper. After editing it or `report.js`, run `deno task build` to regenerate `apps-script/Code.gs`.
+- To run locally: `deno task serve`, then open http://localhost:8000.
+
+### Tests
+
+Run `deno task test`. GitHub runs the same tests on every push.
+
+- `tests/app.test.js` drives the real app like a user: the check-in, goals, skills, calendar, streaks, settings, the weekly card, and escaping of user text.
+- `tests/report.test.js` covers the card logic, dates, and skill data.
+- `tests/server.test.js` runs the Google Apps Script helper against fake Google services: auto-send timing, reminders, and security.
+- `tests/design.test.js` holds the consistency guardrails:
+  - colors only from design tokens, with matching dark mode
+  - a fixed type scale and radius tokens
+  - no emoji, and no unused or missing icons
+  - every button has a handler, and every class is styled
+  - offline cache and phone basics are complete
+  - `Code.gs` is in sync with its sources
 
 Based on the BRTC Diary Card © 1999 Marsha M. Linehan, Ph.D. This is a personal tracking tool, not medical advice. In crisis in the US? Call or text **988**.

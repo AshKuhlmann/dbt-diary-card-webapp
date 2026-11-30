@@ -1,5 +1,5 @@
 // Offline support: serve the app from cache, update in the background.
-var CACHE = 'diary-card-v2';
+var CACHE = 'diary-card-v3';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'report.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', function (e) {

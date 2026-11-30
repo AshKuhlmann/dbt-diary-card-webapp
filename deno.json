@@ -1,0 +1,7 @@
+{
+  "tasks": {
+    "test": "deno test --allow-read tests/",
+    "build": "sh scripts/build-apps-script.sh",
+    "serve": "python3 -m http.server 8000"
+  }
+}

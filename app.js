@@ -21,7 +21,8 @@
     target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
     send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
-    restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'
+    restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
   };
   function icon(name) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
 
@@ -63,6 +64,7 @@
     e.emotions = e.emotions || {}; e.goals = e.goals || {}; e.skills = e.skills || [];
     return e;
   }
+  function namedGoals() { return config.goals.filter(function (g) { return g.label && g.label.trim(); }); }
   function goalEntry(e, id) { if (!e.goals[id]) e.goals[id] = {}; return e.goals[id]; }
   function touch(d) {
     entries[d].updated = Date.now();
@@ -82,6 +84,17 @@
     while (R.isFilled(entries[d]) && n < 999) { n++; d = R.addDays(d, -1); }
     return n;
   }
+  function bestStreak() {
+    var days = Object.keys(entries).filter(function (d) { return R.isFilled(entries[d]); }).sort();
+    var best = 0, run = 0, prev = null;
+    days.forEach(function (d) {
+      run = prev && R.addDays(prev, 1) === d ? run + 1 : 1;
+      if (run > best) best = run;
+      prev = d;
+    });
+    return best;
+  }
+  function dayState(d) { var e = entries[d]; return e && e.done ? 'done' : R.isFilled(e) ? 'partial' : ''; }
   var toastTimer;
   function toast(msg) {
     var t = document.getElementById('toast');
@@ -132,11 +145,13 @@
   // ---------------- routing ----------------
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
   window.addEventListener('hashchange', render);
+  var returnTo = null; // where the Skills page's back button returns to
 
   function render() {
     var h = location.hash.replace(/^#\/?/, '').split('/');
     window.scrollTo(0, 0);
     if (h[0] === 'day' && h[1]) return renderStep(h[1], h[2] || 'feel');
+    if (h[0] === 'skills') return renderSkills(h[1] || today());
     if (h[0] === 'done') return renderDone(h[1] || today());
     if (h[0] === 'report') return renderReport(h[1]);
     if (h[0] === 'settings') return renderSettings();
@@ -154,7 +169,7 @@
     var html = '';
 
     html += '<div class="header"><div><h1 class="title-lg">' + hi + (config.name ? ',<br>' + esc(config.name) : '') + '</h1>' +
-      '<p class="caption">' + esc(R.pretty(t)) + (s > 1 ? ' · ' + s + '-day streak' : '') + '</p></div>' +
+      '<p class="caption">' + esc(R.pretty(t)) + '</p></div>' +
       '<button class="icon-btn" data-go="#/settings" aria-label="Settings">' + icon('settings') + '</button></div>';
 
     html += '<div class="card pad today"><p class="eyebrow">Today</p>';
@@ -170,14 +185,15 @@
     }
     html += '</div>';
 
-    html += '<p class="section-label">This week</p><div class="card week">';
-    for (var i = 6; i >= 0; i--) {
-      var d = R.addDays(t, -i), en = entries[d];
-      var cls = en && en.done ? 'done' : R.isFilled(en) ? 'partial' : '';
-      html += '<button class="day ' + cls + (i === 0 ? ' is-today' : '') + '" data-go="#/day/' + d + '/feel" aria-label="' + esc(R.pretty(d)) + (cls === 'done' ? ', done' : cls ? ', started' : ', not filled out') + '">' +
-        R.DAY_SHORT[R.weekday(d)].charAt(0) + '<span class="mark">' + (cls === 'done' ? icon('check') : R.parse(d).getUTCDate()) + '</span></button>';
-    }
-    html += '</div>';
+    // Progress: stats + month calendar
+    var month = homeMonth || t.slice(0, 7);
+    var monthDays = Object.keys(entries).filter(function (d) { return d.slice(0, 7) === month && R.isFilled(entries[d]); }).length;
+    html += '<p class="section-label">Progress</p><div class="card">' +
+      '<div class="stats">' +
+      stat(s, 'day streak') +
+      stat(Math.max(bestStreak(), s), 'best streak') +
+      stat(monthDays, month === t.slice(0, 7) ? 'this month' : MONTHS_FULL[+month.slice(5) - 1].slice(0, 3)) +
+      '</div>' + calendar(month, t) + '</div>';
 
     var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     if (isIOS && !navigator.standalone) {
@@ -185,14 +201,48 @@
         '<p class="body-2">Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b> to open this like an app.</p></div>';
     }
 
+    var usedToday = (e && e.skills ? e.skills.length : 0);
     html += '<p class="section-label">More</p><div class="card list">' +
+      listItem('#/skills', 'book', 'Skills', usedToday ? usedToday + ' used today' : 'What each skill means · mark what you used') +
       listItem('#/report', 'doc', 'Weekly card', 'Preview, email, or save as PDF') +
       listItem('#/settings', 'mail', 'Auto-email', autoSummary()) +
-      listItem('#/settings', 'target', 'Goals', config.goals.length ? config.goals.map(function (g) { return g.label; }).join(', ') : 'Add the goals from your card') +
+      listItem('#/settings', 'target', 'Goals', namedGoals().length ? namedGoals().map(function (g) { return g.label; }).join(', ') : 'Add the goals from your card') +
       '</div>';
 
     paint(html);
   }
+  var homeMonth = null;
+  var MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function stat(n, label) { return '<div class="stat"><div class="stat-num">' + n + '</div><p class="caption">' + label + '</p></div>'; }
+
+  // Month grid, Monday first (like the paper card). Consecutive days join into one band.
+  function calendar(month, t) {
+    var y = +month.slice(0, 4), m = +month.slice(5);
+    var first = month + '-01';
+    var lead = (R.weekday(first) + 6) % 7;
+    var dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    var prevM = R.addDays(first, -1).slice(0, 7), nextM = R.addDays(month + '-' + dim, 1).slice(0, 7);
+    var h = '<div class="cal"><div class="cal-head">' +
+      '<button class="icon-btn plain" data-action="month" data-m="' + prevM + '" aria-label="Previous month">' + icon('left') + '</button>' +
+      '<span class="headline">' + MONTHS_FULL[m - 1] + (y !== +t.slice(0, 4) ? ' ' + y : '') + '</span>' +
+      '<button class="icon-btn plain" data-action="month" data-m="' + nextM + '" aria-label="Next month"' + (nextM > t.slice(0, 7) ? ' disabled' : '') + '>' + icon('right') + '</button></div>' +
+      '<div class="cal-grid">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(function (x) { return '<span class="cal-dow">' + x + '</span>'; }).join('');
+    for (var i = 0; i < lead; i++) h += '<span></span>';
+    for (var day = 1; day <= dim; day++) {
+      var d = month + '-' + (day < 10 ? '0' : '') + day, st = dayState(d), col = (lead + day - 1) % 7;
+      var cls = 'cal-cell';
+      if (st) {
+        if (col > 0 && day > 1 && dayState(R.addDays(d, -1))) cls += ' run-l';
+        if (col < 6 && day < dim && dayState(R.addDays(d, 1))) cls += ' run-r';
+      }
+      var future = d > t;
+      h += '<span class="' + cls + '"><button class="cal-day ' + st + (d === t ? ' is-today' : '') + '"' + (future ? ' disabled' : ' data-go="#/day/' + d + '/feel"') +
+        ' aria-label="' + esc(R.pretty(d)) + (st === 'done' ? ', done' : st ? ', started' : '') + '">' + day + '</button></span>';
+    }
+    h += '</div><div class="cal-legend"><span><i class="dot done"></i>Done</span><span><i class="dot partial"></i>Started</span><span class="caption">Tap a day to fill it in</span></div></div>';
+    return h;
+  }
+
   function listItem(href, ic, title, sub) {
     return '<button class="list-item" data-go="' + href + '"><span class="tile">' + icon(ic) + '</span>' +
       '<span class="txt"><span class="headline">' + esc(title) + '</span><p class="caption">' + esc(sub) + '</p></span>' +
@@ -251,16 +301,17 @@
 
     if (step === 'goals') {
       html += head('Goals', 'How strong was the urge (1 weak, 5 strong), and did you do it?');
-      if (!config.goals.length) {
+      var goals = namedGoals();
+      if (!goals.length) {
         html += '<div class="card empty">' + icon('target') + '<p class="headline">Add your goals</p>' +
           '<p class="body-2">Anything you’re working on — like smoking less or reaching out to friends.</p>' +
           '<div class="goal-row"><input type="text" id="new-goal" placeholder="e.g. Reach out to a friend" enterkeyhint="done" aria-label="New goal"></div>' +
           '<div style="margin-top:12px"><button class="btn secondary sm" data-action="add-goal-inline">' + icon('plus') + 'Add goal</button></div></div>';
       } else {
         html += '<div class="card">';
-        config.goals.forEach(function (g) {
+        goals.forEach(function (g) {
           var v = e.goals[g.id] || {};
-          html += '<div class="q"><div class="q-head"><span class="headline">' + esc(g.label || 'Untitled goal') + '</span></div>' +
+          html += '<div class="q"><div class="q-head"><span class="headline">' + esc(g.label) + '</span></div>' +
             '<div class="sub"><span>Urge</span>' + seg(5, 1, 'goals', g.id, 'urge', v.urge) + '</div>' +
             '<div class="sub"><span>Did it?</span><div class="seg n2">' +
             '<button class="' + (v.did === false ? 'on' : '') + '" data-action="set" data-kind="goals" data-id="' + esc(g.id) + '" data-sub="did" data-v="no" aria-pressed="' + (v.did === false) + '">No</button>' +
@@ -282,7 +333,7 @@
         });
         html += '</div></div>';
       });
-      html += '</div>';
+      html += '</div><div class="step-tools" style="margin-top:8px;justify-content:center"><button class="link" data-go="#/skills/' + d + '">' + icon('book') + 'What each skill means</button></div>';
     }
 
     if (step === 'rating') {
@@ -333,15 +384,49 @@
     saveConfig(); refreshStep();
   }
 
+  // ---------------- SKILLS (reference + mark as used) ----------------
+  function renderSkills(d) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today()) d = today();
+    var e = entries[d] || { skills: [] }, used = (e.skills || []).length, html = '';
+    html += '<div class="topbar"><button class="icon-btn plain" data-action="back" aria-label="Back">' + icon('left') + '</button>' +
+      '<div class="center"><button class="icon-btn plain" data-action="skills-day" data-n="-1" aria-label="Previous day">' + icon('left') + '</button>' +
+      '<span class="date">' + esc(dayLabel(d)) + '</span>' +
+      '<button class="icon-btn plain" data-action="skills-day" data-n="1" aria-label="Next day"' + (d >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>' +
+      '<span class="step-count">' + used + ' used</span></div>';
+    html += head('Skills', 'Your DBT skills from the card. Tap one to mark it as used ' + (d === today() ? 'today' : 'on ' + esc(R.pretty(d))) + '.');
+    R.MODULES.forEach(function (m) {
+      html += '<p class="section-label">' + esc(m.label) + '</p><div class="card list">';
+      R.SKILLS.filter(function (s) { return s.m === m.id; }).forEach(function (s) {
+        var on = (e.skills || []).indexOf(s.n) >= 0;
+        html += '<button class="skill-row ' + (on ? 'on' : '') + '" data-action="ref-skill" data-n="' + s.n + '" aria-pressed="' + on + '">' +
+          '<span class="txt"><span class="headline">' + esc(s.label) + '</span><p class="caption">' + esc(s.desc || '') + '</p></span>' +
+          '<span class="check">' + icon('check') + '</span></button>';
+      });
+      html += '</div>';
+    });
+    paint(html);
+    $app.dataset.day = d;
+  }
+
+  var MILESTONES = { 3: 'Three days in a row', 7: 'A full week in a row', 14: 'Two weeks in a row', 21: 'Three weeks in a row', 30: '30 days in a row', 50: '50 days in a row', 100: '100 days in a row', 365: 'A whole year in a row' };
   function renderDone(d) {
     var s = streak();
     var msgs = ['You showed up for yourself.', 'Every entry gives your therapy something to work with.', 'Small, steady steps.', 'One more day of noticing.'];
-    var html = '<div class="done-view"><div class="ring">' + icon('check') + '</div><h1 class="title">Saved</h1>' +
-      '<p class="body-2">' + msgs[Math.floor(Math.random() * msgs.length)] + '</p>' +
-      (s > 1 ? '<p class="streak">' + s + ' days in a row</p>' : '') + '</div>';
+    var mile = d === today() && MILESTONES[s];
+    var html = '<div class="done-view"><div class="ring">' + icon('check') + '</div><h1 class="title">' + (mile ? esc(mile) : 'Saved') + '</h1>' +
+      '<p class="body-2">' + (mile ? 'That’s real consistency. Be proud of that.' : msgs[Math.floor(Math.random() * msgs.length)]) + '</p>' +
+      (s > 1 && !mile ? '<p class="streak">' + s + ' days in a row</p>' : '') + '</div>';
+    // this week, filling up
+    var wk = '<div class="card week-fill" aria-label="This week">';
+    for (var i = 6; i >= 0; i--) {
+      var dd0 = R.addDays(today(), -i), st0 = dayState(dd0);
+      wk += '<span class="wf ' + st0 + '"><i></i>' + R.DAY_SHORT[R.weekday(dd0)].charAt(0) + '</span>';
+    }
+    html += wk + '</div>';
+    var first = Object.keys(entries).filter(function (k) { return R.isFilled(entries[k]); }).sort()[0] || today();
     var missing = [];
-    for (var i = 1; i <= 6; i++) { var dd = R.addDays(today(), -i); if (!R.isFilled(entries[dd])) missing.push(dd); }
-    if (missing.length && missing.length < 6) {
+    for (var j = 1; j <= 6; j++) { var dd = R.addDays(today(), -j); if (dd >= first && !R.isFilled(entries[dd])) missing.push(dd); }
+    if (missing.length) {
       html += '<div class="card pad"><h2 class="headline">Catch up?</h2><p class="body-2" style="margin:4px 0 16px">' +
         'You skipped ' + missing.slice().reverse().map(function (x) { return R.DAY_SHORT[R.weekday(x)]; }).join(', ') + '. A rough guess is still useful.</p>' +
         '<button class="btn secondary" data-go="#/day/' + missing[0] + '/feel">Fill in ' + esc(dayLabel(missing[0])) + '</button></div>';
@@ -485,7 +570,10 @@
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-go],[data-action]');
     if (!el || el.disabled) return;
-    if (el.dataset.go) { go(el.dataset.go); return; }
+    if (el.dataset.go) {
+      if (el.dataset.go.indexOf('#/skills') === 0) returnTo = location.hash || '#/';
+      go(el.dataset.go); return;
+    }
     var a = el.dataset.action, d = $app.dataset.day, step = $app.dataset.step, e;
 
     if (a === 'set') {
@@ -522,6 +610,23 @@
       var ta = document.getElementById('notes'); if (ta) e.notes = ta.value;
       e.done = true; touch(d);
       go('#/done/' + d);
+    } else if (a === 'ref-skill') {
+      e = entry(d);
+      var sn = +el.dataset.n, si = e.skills.indexOf(sn);
+      if (si >= 0) e.skills.splice(si, 1); else e.skills.push(sn);
+      e.skills.sort(function (x, y) { return x - y; });
+      touch(d);
+      var y0 = window.scrollY; renderSkills(d);
+      var v0 = $app.querySelector('.view'); if (v0) v0.style.animation = 'none';
+      window.scrollTo(0, y0);
+    } else if (a === 'skills-day') {
+      var sd2 = R.addDays(d, +el.dataset.n);
+      if (sd2 <= today()) location.replace('#/skills/' + sd2);
+    } else if (a === 'back') {
+      go(returnTo || '#/');
+    } else if (a === 'month') {
+      homeMonth = el.dataset.m; renderHome();
+      var v1 = $app.querySelector('.view'); if (v1) v1.style.animation = 'none';
     } else if (a === 'shift-day') {
       var nd = R.addDays(d, +el.dataset.n);
       if (nd <= today()) go('#/day/' + nd + '/' + step);

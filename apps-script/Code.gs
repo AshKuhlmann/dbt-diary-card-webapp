@@ -217,35 +217,35 @@ var DiaryReport = (function () {
   ];
 
   var SKILLS = [
-    { n: 1, m: 'mind', label: 'Valued living as a choice' },
-    { n: 2, m: 'mind', label: 'Deep breathing' },
-    { n: 3, m: 'mind', label: 'Wise mind' },
-    { n: 4, m: 'mind', label: 'Observe' },
-    { n: 5, m: 'mind', label: 'Describe' },
-    { n: 6, m: 'mind', label: 'Participate' },
-    { n: 7, m: 'mind', label: 'Nonjudgmental stance' },
-    { n: 8, m: 'mind', label: 'Cognitive defusion' },
-    { n: 9, m: 'mind', label: 'One-mindfully' },
-    { n: 10, m: 'mind', label: 'Effectiveness' },
-    { n: 11, m: 'mind', label: 'Urge surfing' },
-    { n: 12, m: 'mind', label: 'Mindful eating' },
-    { n: 13, m: 'dt', label: 'Distract (ACCEPTS)' },
-    { n: 14, m: 'dt', label: 'Self-soothe' },
-    { n: 15, m: 'dt', label: 'IMPROVE the moment' },
-    { n: 16, m: 'dt', label: 'Pros and cons' },
-    { n: 17, m: 'dt', label: 'Radical acceptance' },
-    { n: 18, m: 'dt', label: 'Self-compassion' },
-    { n: 19, m: 'ie', label: 'Validation' },
-    { n: 20, m: 'ie', label: 'DEAR MAN' },
-    { n: 21, m: 'ie', label: 'GIVE' },
-    { n: 22, m: 'ie', label: 'FAST' },
-    { n: 23, m: 'ie', label: 'Attend to relationships' },
-    { n: 24, m: 'er', label: 'PLEASE' },
-    { n: 25, m: 'er', label: 'Build mastery' },
-    { n: 26, m: 'er', label: 'Mindful of current emotion' },
-    { n: 27, m: 'er', label: 'Build positive experiences' },
-    { n: 28, m: 'er', label: 'Opposite action' },
-    { n: 29, m: 'other', label: 'Walking the middle path' }
+    { n: 1, m: 'mind', label: 'Valued living as a choice', desc: 'Choose actions that move you toward what matters to you.' },
+    { n: 2, m: 'mind', label: 'Deep breathing', desc: 'Mindful, diaphragmatic breathing — slow and deep, from the belly.' },
+    { n: 3, m: 'mind', label: 'Wise mind', desc: 'Intuition; the synthesis between emotional and rational mind.' },
+    { n: 4, m: 'mind', label: 'Observe', desc: 'Just notice.' },
+    { n: 5, m: 'mind', label: 'Describe', desc: 'Put words on it.' },
+    { n: 6, m: 'mind', label: 'Participate', desc: 'Enter into the experience.' },
+    { n: 7, m: 'mind', label: 'Nonjudgmental stance', desc: 'Just the facts — no labeling or shoulds; notice distortions.' },
+    { n: 8, m: 'mind', label: 'Cognitive defusion', desc: 'Step back and see thoughts as thoughts, not facts.' },
+    { n: 9, m: 'mind', label: 'One-mindfully', desc: 'In the moment — one thing at a time.' },
+    { n: 10, m: 'mind', label: 'Effectiveness', desc: 'Focus on what works.' },
+    { n: 11, m: 'mind', label: 'Urge surfing', desc: 'Just observe the wave of the emotion or urge.' },
+    { n: 12, m: 'mind', label: 'Mindful eating', desc: 'Eat slowly, with full attention.' },
+    { n: 13, m: 'dt', label: 'Distract (ACCEPTS)', desc: 'Activities, Contributing, Comparisons, Emotions, Push away, Thoughts, Sensations.' },
+    { n: 14, m: 'dt', label: 'Self-soothe', desc: 'Comfort yourself using the five senses.' },
+    { n: 15, m: 'dt', label: 'IMPROVE the moment', desc: 'Imagery, Meaning, Prayer, Relaxation, One thing, Vacation, Encourage.' },
+    { n: 16, m: 'dt', label: 'Pros and cons', desc: 'Weigh the pros and cons of tolerating distress.' },
+    { n: 17, m: 'dt', label: 'Radical acceptance', desc: 'Turn the mind; willingness. Accept what you can’t change.' },
+    { n: 18, m: 'dt', label: 'Self-compassion', desc: 'Talk to yourself as you would to someone you love and respect.' },
+    { n: 19, m: 'ie', label: 'Validation', desc: 'Validate yourself and/or others.' },
+    { n: 20, m: 'ie', label: 'DEAR MAN', desc: 'Describe, Express, Assert, Reinforce, Mindful, Appear confident, Negotiate.' },
+    { n: 21, m: 'ie', label: 'GIVE', desc: 'Relationship effectiveness: Gentle, Interested, Validate, Easy manner.' },
+    { n: 22, m: 'ie', label: 'FAST', desc: 'Self-respect effectiveness: Fair, no Apologies, Stick to values, Truthful.' },
+    { n: 23, m: 'ie', label: 'Attend to relationships', desc: 'Tend to relationships so hurts and problems don’t build up.' },
+    { n: 24, m: 'er', label: 'PLEASE', desc: 'Reduce vulnerability: treat Physical iLlness, Eat, Avoid drugs, Sleep, Exercise.' },
+    { n: 25, m: 'er', label: 'Build mastery', desc: 'Do something that makes you feel competent.' },
+    { n: 26, m: 'er', label: 'Mindful of current emotion', desc: 'Notice the emotion without pushing it away or holding on.' },
+    { n: 27, m: 'er', label: 'Build positive experiences', desc: 'Do pleasant activities.' },
+    { n: 28, m: 'er', label: 'Opposite action', desc: 'Act opposite to the emotion’s urge when it doesn’t fit the facts.' },
+    { n: 29, m: 'other', label: 'Walking the middle path', desc: 'Acting dialectically — find the balance between extremes.' }
   ];
 
   var DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -302,7 +302,7 @@ var DiaryReport = (function () {
 
   function summarize(entries, config, start, end) {
     var days = range(start, end);
-    var goals = (config && config.goals) || [];
+    var goals = ((config && config.goals) || []).filter(function (g) { return g.label && String(g.label).trim(); });
     var filled = days.filter(function (d) { return isFilled(entries[d]); });
 
     var peaks = [];
