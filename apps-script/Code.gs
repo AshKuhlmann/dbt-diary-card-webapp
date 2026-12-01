@@ -354,43 +354,43 @@ var DiaryReport = (function () {
   ];
 
   var MODULES = [
-    { id: 'mind', label: 'Mindfulness', short: 'Mindfulness', color: '#2f9a8a', desc: 'Be present and aware, without judging.' },
-    { id: 'dt', label: 'Distress Tolerance', short: 'Distress', color: '#c97a2c', desc: 'Get through hard moments without making them worse.' },
-    { id: 'ie', label: 'Interpersonal Effectiveness', short: 'Interpersonal', color: '#3f7fd6', desc: 'Ask for what you need and keep relationships healthy.' },
-    { id: 'er', label: 'Emotion Regulation', short: 'Emotions', color: '#d4577a', desc: 'Understand your emotions and lower their intensity.' },
-    { id: 'other', label: 'Other Skills', short: 'Other', color: '#8a63d2', desc: 'Balance opposites and find the middle path.' }
+    { id: 'mind', card: 'Mindfulness Skills (Self-in-context)', label: 'Mindfulness', short: 'Mindfulness', color: '#2f9a8a', desc: 'Be present and aware, without judging.' },
+    { id: 'dt', card: 'Distress Tolerance Skills', label: 'Distress Tolerance', short: 'Distress', color: '#c97a2c', desc: 'Get through hard moments without making them worse.' },
+    { id: 'ie', card: 'Interpersonal Effectiveness Skills', label: 'Interpersonal Effectiveness', short: 'Interpersonal', color: '#3f7fd6', desc: 'Ask for what you need and keep relationships healthy.' },
+    { id: 'er', card: 'Emotion Regulation Skills', label: 'Emotion Regulation', short: 'Emotions', color: '#d4577a', desc: 'Understand your emotions and lower their intensity.' },
+    { id: 'other', card: 'Other skills', label: 'Other Skills', short: 'Other', color: '#8a63d2', desc: 'Balance opposites and find the middle path.' }
   ];
 
   var SKILLS = [
-    { n: 1, m: 'mind', label: 'Valued living as a choice', desc: 'Choose actions that move you toward what matters to you.' },
-    { n: 2, m: 'mind', label: 'Deep breathing', desc: 'Mindful, diaphragmatic breathing — slow and deep, from the belly.' },
-    { n: 3, m: 'mind', label: 'Wise mind', desc: 'Intuition; the synthesis between emotional and rational mind.' },
-    { n: 4, m: 'mind', label: 'Observe', desc: 'Just notice.' },
-    { n: 5, m: 'mind', label: 'Describe', desc: 'Put words on it.' },
-    { n: 6, m: 'mind', label: 'Participate', desc: 'Enter into the experience.' },
-    { n: 7, m: 'mind', label: 'Nonjudgmental stance', desc: 'Just the facts — no labeling or shoulds; notice distortions.' },
-    { n: 8, m: 'mind', label: 'Cognitive defusion', desc: 'Step back and see thoughts as thoughts, not facts.' },
-    { n: 9, m: 'mind', label: 'One-mindfully', desc: 'In the moment — one thing at a time.' },
-    { n: 10, m: 'mind', label: 'Effectiveness', desc: 'Focus on what works.' },
-    { n: 11, m: 'mind', label: 'Urge surfing', desc: 'Just observe the wave of the emotion or urge.' },
-    { n: 12, m: 'mind', label: 'Mindful eating', desc: 'Eat slowly, with full attention.' },
-    { n: 13, m: 'dt', label: 'Distract (ACCEPTS)', desc: 'Activities, Contributing, Comparisons, Emotions, Push away, Thoughts, Sensations.' },
-    { n: 14, m: 'dt', label: 'Self-soothe', desc: 'Comfort yourself using the five senses.' },
-    { n: 15, m: 'dt', label: 'IMPROVE the moment', desc: 'Imagery, Meaning, Prayer, Relaxation, One thing, Vacation, Encourage.' },
-    { n: 16, m: 'dt', label: 'Pros and cons', desc: 'Weigh the pros and cons of tolerating distress.' },
-    { n: 17, m: 'dt', label: 'Radical acceptance', desc: 'Turn the mind; willingness. Accept what you can’t change.' },
-    { n: 18, m: 'dt', label: 'Self-compassion', desc: 'Talk to yourself as you would to someone you love and respect.' },
-    { n: 19, m: 'ie', label: 'Validation', desc: 'Validate yourself and/or others.' },
-    { n: 20, m: 'ie', label: 'DEAR MAN', desc: 'Describe, Express, Assert, Reinforce, Mindful, Appear confident, Negotiate.' },
-    { n: 21, m: 'ie', label: 'GIVE', desc: 'Relationship effectiveness: Gentle, Interested, Validate, Easy manner.' },
-    { n: 22, m: 'ie', label: 'FAST', desc: 'Self-respect effectiveness: Fair, no Apologies, Stick to values, Truthful.' },
-    { n: 23, m: 'ie', label: 'Attend to relationships', desc: 'Tend to relationships so hurts and problems don’t build up.' },
-    { n: 24, m: 'er', label: 'PLEASE', desc: 'Reduce vulnerability: treat Physical iLlness, Eat, Avoid drugs, Sleep, Exercise.' },
-    { n: 25, m: 'er', label: 'Build mastery', desc: 'Do something that makes you feel competent.' },
-    { n: 26, m: 'er', label: 'Mindful of current emotion', desc: 'Notice the emotion without pushing it away or holding on.' },
-    { n: 27, m: 'er', label: 'Build positive experiences', desc: 'Do pleasant activities.' },
-    { n: 28, m: 'er', label: 'Opposite action', desc: 'Act opposite to the emotion’s urge when it doesn’t fit the facts.' },
-    { n: 29, m: 'other', label: 'Walking the middle path', desc: 'Acting dialectically — find the balance between extremes.' }
+    { n: 1, m: 'mind', label: 'Valued living as a choice', desc: 'Choose actions that move you toward what matters to you.', card: ['Valued Living as a Choice', ''] },
+    { n: 2, m: 'mind', label: 'Deep breathing', desc: 'Mindful, diaphragmatic breathing — slow and deep, from the belly.', card: ['Mindful/Diaphragmatic (Deep) Breathing', ''] },
+    { n: 3, m: 'mind', label: 'Wise mind', desc: 'Intuition; the synthesis between emotional and rational mind.', card: ['Wise mind', 'intuition; synthesis between emotional and rationale mind'] },
+    { n: 4, m: 'mind', label: 'Observe', desc: 'Just notice.', card: ['Observe', 'just notice'] },
+    { n: 5, m: 'mind', label: 'Describe', desc: 'Put words on it.', card: ['Describe', 'put words on'] },
+    { n: 6, m: 'mind', label: 'Participate', desc: 'Enter into the experience.', card: ['Participate', 'enter into the experience'] },
+    { n: 7, m: 'mind', label: 'Nonjudgmental stance', desc: 'Just the facts — no labeling or shoulds; notice distortions.', card: ['Nonjudgmental stance', 'just the facts, no labeling, should, noticing distortions'] },
+    { n: 8, m: 'mind', label: 'Cognitive defusion', desc: 'Step back and see thoughts as thoughts, not facts.', card: ['Cognitive Defusion', ''] },
+    { n: 9, m: 'mind', label: 'One-mindfully', desc: 'In the moment — one thing at a time.', card: ['One-mindfully', 'in-the-moment'] },
+    { n: 10, m: 'mind', label: 'Effectiveness', desc: 'Focus on what works.', card: ['Effectiveness', 'focus on what works'] },
+    { n: 11, m: 'mind', label: 'Urge surfing', desc: 'Just observe the wave of the emotion or urge.', card: ['Urge Surfing', 'just observe the wave of the emotion, urge'] },
+    { n: 12, m: 'mind', label: 'Mindful eating', desc: 'Eat slowly, with full attention.', card: ['Mindful Eating', ''] },
+    { n: 13, m: 'dt', label: 'Distract (ACCEPTS)', desc: 'Activities, Contributing, Comparisons, Emotions, Push away, Thoughts, Sensations.', card: ['Distract', 'Accepts: Activities, Contributing, Comparisons, Emotions, Push away, Thoughts, Sensations'] },
+    { n: 14, m: 'dt', label: 'Self-soothe', desc: 'Comfort yourself using the five senses.', card: ['Self-soothe', 'using the five senses'] },
+    { n: 15, m: 'dt', label: 'IMPROVE the moment', desc: 'Imagery, Meaning, Prayer, Relaxation, One thing, Vacation, Encourage.', card: ['Improve the moment', 'Imagery, Meaning, Prayer, Relaxation, One thing, Vacation, Encourage'] },
+    { n: 16, m: 'dt', label: 'Pros and cons', desc: 'Weigh the pros and cons of tolerating distress.', card: ['Pros and cons', 'of tolerating distress'] },
+    { n: 17, m: 'dt', label: 'Radical acceptance', desc: 'Turn the mind; willingness. Accept what you can’t change.', card: ['Radical Acceptance', 'turn the mind, willingness'] },
+    { n: 18, m: 'dt', label: 'Self-compassion', desc: 'Talk to yourself as you would to someone you love and respect.', card: ['Self-Compassion', 'talking to self as you would talk to someone you love and respect'] },
+    { n: 19, m: 'ie', label: 'Validation', desc: 'Validate yourself and/or others.', card: ['Validation of self and/or others', ''] },
+    { n: 20, m: 'ie', label: 'DEAR MAN', desc: 'Describe, Express, Assert, Reinforce, Mindful, Appear confident, Negotiate.', card: ['DEAR MAN', 'Describe, Express, Assert, Reinforce, Mindful, Appear confident, Negotiate'] },
+    { n: 21, m: 'ie', label: 'GIVE', desc: 'Relationship effectiveness: Gentle, Interested, Validate, Easy manner.', card: ['Relationship effectiveness: GIVE', 'Gentle manner, Interested, Validate, Easy Manner'] },
+    { n: 22, m: 'ie', label: 'FAST', desc: 'Self-respect effectiveness: Fair, no Apologies, Stick to values, Truthful.', card: ['Self-respect effectiveness: FAST', 'Fair, no Apologies, Stick to values, be Truthful'] },
+    { n: 23, m: 'ie', label: 'Attend to relationships', desc: 'Tend to relationships so hurts and problems don’t build up.', card: ['Attend to relationships', ''] },
+    { n: 24, m: 'er', label: 'PLEASE', desc: 'Reduce vulnerability: treat Physical iLlness, Eat, Avoid drugs, Sleep, Exercise.', card: ['Reduce vulnerability: PLEASE', 'Physical iLlness, Eat, Avoid drugs, Sleep, Exercise'] },
+    { n: 25, m: 'er', label: 'Build mastery', desc: 'Do something that makes you feel competent.', card: ['Build MASTERY', 'doing something that makes you feel competent'] },
+    { n: 26, m: 'er', label: 'Mindful of current emotion', desc: 'Notice the emotion without pushing it away or holding on.', card: ['Mindful of current emotion', ''] },
+    { n: 27, m: 'er', label: 'Build positive experiences', desc: 'Do pleasant activities.', card: ['Build positive experience', 'pleasant activities'] },
+    { n: 28, m: 'er', label: 'Opposite action', desc: 'Act opposite to the emotion’s urge when it doesn’t fit the facts.', card: ['Opposite Action', ''] },
+    { n: 29, m: 'other', label: 'Walking the middle path', desc: 'Acting dialectically — find the balance between extremes.', card: ['Acting Dialectically – Walking the Middle Path', ''] }
   ];
 
   var DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -487,166 +487,111 @@ var DiaryReport = (function () {
     return null;
   }
 
-  // One hue, varying strength. Keeps the report calm and easy to scan.
-  var ACCENT = [91, 91, 214];
-  function heat(v, max) {
-    if (!has(v) || v === 0) return '#ffffff';
-    var a = 0.08 + (v / max) * 0.42;
-    return 'rgb(' + ACCENT.map(function (c) { return Math.round(255 - (255 - c) * a); }).join(',') + ')';
-  }
+  // ---------- the weekly card, laid out like the paper BRTC diary card ----------
+  var CARD_SCALE = ['not experienced', 'experienced slightly and briefly', 'experienced moderately and briefly', 'experienced intensely and briefly',
+    'experienced slightly and endured', 'experienced moderately and endured', 'experienced intensely and endured'];
+  var DAY_CARD = ['Sun', 'Mon', 'Tues', 'Wed', 'Thurs', 'Fri', 'Sat'];
 
-  /** Self-contained, email-safe HTML report (inline styles only). */
+  /**
+   * Self-contained, email-safe HTML (inline styles only) that mirrors the two sides of the paper card:
+   * side 1 = the daily grid, scale keys and notes; side 2 = the skills list with practiced days circled.
+   */
   function buildHTML(entries, config, start, end) {
     config = config || {};
     var s = summarize(entries, config, start, end);
-    var INK = '#1c1b22', INK2 = '#6b6a76', INK3 = '#a5a4ae', LINE = '#ecebf0', ACC = '#5b5bd6';
-    var font = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
-    var th = 'padding:8px 6px;font-size:11px;font-weight:600;color:' + INK2 + ';border-bottom:1px solid ' + LINE + ';text-align:center;vertical-align:bottom;line-height:1.3;';
-    var td = 'padding:7px 6px;font-size:13px;text-align:center;border-bottom:1px solid ' + LINE + ';color:' + INK + ';';
-    var tdL = 'padding:7px 8px 7px 0;font-size:13px;text-align:left;border-bottom:1px solid ' + LINE + ';color:' + INK + ';white-space:nowrap;';
-    var h2 = 'font-size:13px;font-weight:600;color:' + INK2 + ';margin:28px 0 8px;text-transform:uppercase;letter-spacing:.06em;';
-    var dash = '<span style="color:' + INK3 + ';">–</span>';
-    var html = '';
+    var INK = '#111111', SOFT = '#444444', FAINT = '#9a9a9a', BAND = '#d9d9d9', LINE = '#222222';
+    var font = 'font-family:Arial,Helvetica,sans-serif;';
+    var b = 'border:1px solid ' + LINE + ';';
+    var th = b + 'padding:5px 4px;font-size:11px;font-weight:400;color:' + INK + ';text-align:center;vertical-align:middle;line-height:1.25;';
+    var td = b + 'padding:6px 4px;font-size:13px;color:' + INK + ';text-align:center;height:22px;';
+    var box = b + 'padding:8px 10px;font-size:12px;color:' + INK + ';text-align:left;vertical-align:top;line-height:1.5;';
+    var table = 'width:100%;border-collapse:collapse;border:2px solid ' + LINE + ';';
+    function circled(t) { return '<span style="display:inline-block;border:1.5px solid ' + INK + ';border-radius:999px;padding:0 5px;font-weight:700;line-height:1.35;">' + t + '</span>'; }
+    function faint(t) { return '<span style="color:' + FAINT + ';">' + t + '</span>'; }
+    function dayDate(d) { var dt = parse(d); return (dt.getUTCMonth() + 1) + '/' + dt.getUTCDate(); }
 
-    html += '<div style="' + font + 'max-width:760px;margin:0 auto;color:' + INK + ';background:#ffffff;line-height:1.45;">';
+    var cols = 1 + s.goals.length * 2 + EMOTIONS.length + 1;
+    var half = Math.ceil(cols / 2);
+    var html = '<div style="' + font + 'max-width:920px;margin:0 auto;color:' + INK + ';background:#ffffff;line-height:1.35;">';
 
-    // Header
-    html += '<div style="font-size:12px;font-weight:600;color:' + ACC + ';letter-spacing:.06em;text-transform:uppercase;">DBT/ACT Skills Diary Card</div>';
-    html += '<div style="font-size:22px;font-weight:700;margin-top:4px;letter-spacing:-.01em;">' + (config.name ? esc(config.name) + ' · ' : '') + esc(prettyRange(start, end)) + '</div>';
-    html += '<div style="font-size:13px;color:' + INK2 + ';margin-top:4px;"><span style="white-space:nowrap;">Filled out ' + s.filled.length + ' of ' + s.days.length + ' days (' + s.freq + ')</span> · <span style="white-space:nowrap;">Started ' + esc(pretty(start)) + '</span></div>';
+    // Who and when
+    html += '<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-bottom:8px;"><tr>' +
+      '<td style="font-size:15px;font-weight:700;color:' + INK + ';">' + (config.name ? esc(config.name) + ' · ' : '') + esc(prettyRange(start, end)) + '</td>' +
+      '<td style="font-size:12px;text-align:right;color:' + SOFT + ';">Filled out ' + s.filled.length + ' of ' + s.days.length + ' days</td></tr></table>';
 
-    // Summary
-    var hl = [];
-    var neg = s.peaks.filter(function (p) { return p.id !== 'joy'; }).sort(function (a, b) { return b.max - a.max || b.avg - a.avg; });
-    if (neg.length && neg[0].max > 0) hl.push(['Strongest feeling', esc(neg[0].label) + ' — peaked at ' + neg[0].max + ' on ' + esc(pretty(neg[0].at)) + ' (avg ' + neg[0].avg.toFixed(1) + ')']);
-    var joy = s.peaks.filter(function (p) { return p.id === 'joy'; })[0];
-    if (joy) hl.push(['Joy', 'avg ' + joy.avg.toFixed(1) + (joy.max > 0 ? ', high of ' + joy.max + ' on ' + esc(pretty(joy.at)) : '')]);
-    s.goalStats.forEach(function (g) {
-      if (!g.answered && g.avgUrge === null) return;
-      hl.push([esc(g.label), 'did it ' + g.yes + ' of ' + g.answered + ' days' + (g.avgUrge !== null ? ' · avg urge ' + g.avgUrge.toFixed(1) + '/5' : '')]);
+    // ---- Side 1: daily grid ----
+    html += '<table data-wide="1" cellspacing="0" cellpadding="0" style="' + table + '">';
+    html += '<tr><th rowspan="2" style="' + th + 'font-size:13px;font-weight:700;text-align:left;padding-left:8px;width:76px;">Day<br>&amp;<br>Date</th>' +
+      '<th colspan="' + (cols - 1) + '" style="' + th + 'background:' + BAND + ';font-size:13px;"><b>DBT/ACT Skills</b> Diary Card</th></tr><tr>';
+    s.goals.forEach(function (g) {
+      html += '<th style="' + th + '"><b>' + esc(g.label) + '</b><br>Urge 1-5</th><th style="' + th + '">Did it</th>';
     });
-    if (s.topSkills.length) {
-      hl.push(['Top skills', s.topSkills.slice(0, 3).map(function (t) {
-        var sk = skillByN(t.n); return esc(sk ? sk.label : '#' + t.n) + ' (' + t.count + ')';
-      }).join(', ')]);
-    }
-    if (hl.length) {
-      html += '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin-top:18px;background:#f7f7f9;border-radius:12px;">';
-      hl.forEach(function (row, i) {
-        var pad = i === 0 ? '12px' : '4px', padB = i === hl.length - 1 ? '12px' : '4px';
-        html += '<tr><td style="padding:' + pad + ' 12px ' + padB + ' 14px;font-size:13px;color:' + INK2 + ';white-space:nowrap;vertical-align:top;width:1%;">' + row[0] + '</td>' +
-          '<td style="padding:' + pad + ' 14px ' + padB + ' 0;font-size:13px;color:' + INK + ';">' + row[1] + '</td></tr>';
-      });
-      html += '</table>';
-    }
+    EMOTIONS.forEach(function (em) { html += '<th style="' + th + '">' + esc(em.label) + '<br>0-6</th>'; });
+    html += '<th style="' + th + '">*Used<br>Skills<br>0-7</th></tr>';
 
-    // Daily table
-    html += '<div style="' + h2 + '">Daily ratings</div>';
-    html += '<table data-wide="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;">';
-    var hasGoals = s.goals.length > 0;
-    if (hasGoals) {
-      html += '<tr><th style="' + th + 'border-bottom:0;"></th>';
-      s.goals.forEach(function (g) { html += '<th colspan="2" style="' + th + 'color:' + INK + ';border-bottom:1px solid ' + LINE + ';">' + esc(g.label) + '</th>'; });
-      html += '<th colspan="' + (EMOTIONS.length + 1) + '" style="' + th + 'border-bottom:0;"></th></tr>';
-    }
-    html += '<tr><th style="' + th + 'text-align:left;padding-left:0;">Day</th>';
-    s.goals.forEach(function () { html += '<th style="' + th + '">Urge<br>1–5</th><th style="' + th + '">Did<br>it</th>'; });
-    EMOTIONS.forEach(function (em) { html += '<th style="' + th + '">' + esc(em.label) + '<br>0–6</th>'; });
-    html += '<th style="' + th + '">Skills<br>0–7</th></tr>';
     s.days.forEach(function (d) {
       var e = entries[d] || {};
-      html += '<tr><td style="' + tdL + '"><b style="font-weight:600;">' + DAY_SHORT[weekday(d)] + '</b> <span style="color:' + INK3 + ';">' + esc(prettyShort(d)) + '</span></td>';
+      html += '<tr><td style="' + td + 'text-align:left;padding-left:8px;white-space:nowrap;"><b>' + DAY_CARD[weekday(d)] + '</b> <span style="font-size:11px;color:' + SOFT + ';">' + dayDate(d) + '</span></td>';
       s.goals.forEach(function (g) {
         var v = goalVal(e, g.id);
-        html += '<td style="' + td + 'background:' + heat(v.urge, 5) + ';">' + (has(v.urge) ? v.urge : dash) + '</td>';
-        html += '<td style="' + td + 'font-weight:600;">' + (v.did === true ? 'Y' : v.did === false ? '<span style="color:' + INK2 + ';font-weight:400;">N</span>' : dash) + '</td>';
+        html += '<td style="' + td + '">' + (has(v.urge) ? v.urge : '') + '</td>';
+        html += '<td style="' + td + 'white-space:nowrap;font-size:12px;">' +
+          (v.did === true ? circled('Y') + ' / N' : v.did === false ? 'Y / ' + circled('N') : faint('Y / N')) + '</td>';
       });
       EMOTIONS.forEach(function (em) {
         var v = e.emotions ? e.emotions[em.id] : undefined;
-        html += '<td style="' + td + 'background:' + heat(v, 6) + ';">' + (has(v) ? v : dash) + '</td>';
+        html += '<td style="' + td + '">' + (has(v) ? v : '') + '</td>';
       });
-      var r = e.skillsRating;
-      html += '<td style="' + td + '">' + (has(r) ? r : dash) + '</td></tr>';
+      html += '<td style="' + td + '">' + (has(e.skillsRating) ? e.skillsRating : '') + '</td></tr>';
     });
-    html += '</table>';
 
-    // Skills grid
-    html += '<div style="' + h2 + '">Skills practiced</div>';
-    if (!s.topSkills.length) {
-      html += '<div style="font-size:13px;color:' + INK3 + ';">None logged.</div>';
-    } else {
-      html += '<table data-wide="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;">';
-      html += '<tr><th style="' + th + 'text-align:left;padding-left:0;">Skill</th>';
-      s.days.forEach(function (d) { html += '<th style="' + th + '">' + DAY_SHORT[weekday(d)] + '</th>'; });
-      html += '<th style="' + th + '">Total</th></tr>';
-      MODULES.forEach(function (mod) {
-        var used = SKILLS.filter(function (sk) { return sk.m === mod.id && s.skillCounts[sk.n]; });
-        if (!used.length) return;
-        html += '<tr><td colspan="' + (s.days.length + 2) + '" style="padding:12px 0 4px;font-size:11px;font-weight:600;color:' + INK3 + ';text-transform:uppercase;letter-spacing:.06em;"><span style="color:' + mod.color + ';">●</span>&nbsp; ' + esc(mod.label) + '</td></tr>';
-        used.forEach(function (sk) {
-          html += '<tr><td style="' + tdL + '">' + esc(sk.label) + '</td>';
-          s.days.forEach(function (d) {
-            var on = entries[d] && entries[d].skills && entries[d].skills.indexOf(sk.n) >= 0;
-            html += '<td style="' + td + '">' + (on ? '<span style="color:' + ACC + ';">●</span>' : '') + '</td>';
-          });
-          html += '<td style="' + td + 'font-weight:600;">' + s.skillCounts[sk.n] + '</td></tr>';
-        });
-      });
-      html += '</table>';
-    }
+    // Scale keys, worded as on the paper card
+    html += '<tr><td colspan="' + half + '" style="' + box + '"><b>*Use the following scale to indicate the highest rating for the day</b><br><br>' +
+      CARD_SCALE.map(function (x, i) { return i + ' = Urge/thought/feeling ' + x; }).join('<br>') +
+      (s.goals.length ? '<br><br>Goals: urge 1 (weak) to 5 (strong). Circled Y or N = did it or not.' : '') + '</td>' +
+      '<td colspan="' + (cols - half) + '" style="' + box + '"><b>*USED SKILLS</b><br><br>' +
+      SCALE_07.map(function (x, i) { return i + ' = ' + esc(x); }).join('<br>') + '</td></tr>';
 
     // Notes
     var notes = s.days.filter(function (d) { return entries[d] && entries[d].notes && entries[d].notes.trim(); });
-    if (notes.length) {
-      html += '<div style="' + h2 + '">Notes</div>';
-      notes.forEach(function (d) {
-        html += '<div style="padding:10px 0;border-bottom:1px solid ' + LINE + ';font-size:13px;">' +
-          '<div style="font-size:12px;font-weight:600;color:' + INK2 + ';margin-bottom:2px;">' + esc(pretty(d)) + '</div>' +
-          esc(entries[d].notes.trim()).replace(/\n/g, '<br>') + '</div>';
-      });
+    html += '<tr><td colspan="' + cols + '" style="' + box + '"><b>Notes:</b>' +
+      (notes.length ? notes.map(function (d) {
+        return '<div style="margin-top:6px;"><b>' + DAY_CARD[weekday(d)] + ' ' + dayDate(d) + '</b> &mdash; ' + esc(entries[d].notes.trim()).replace(/\n/g, '<br>') + '</div>';
+      }).join('') : '<div style="height:40px;"></div>') +
+      '<div style="margin-top:16px;text-align:center;font-size:11px;">BRTC Diary Card<br>Copyright 1999 Marsha M. Linehan, Ph.D.</div></td></tr>';
+    html += '</table>';
+
+    // ---- Side 2: skills, with the days practiced circled ----
+    var n = s.filled.length;
+    function tick(label, on) {
+      return '<span style="white-space:nowrap;margin-right:10px;"><span style="display:inline-block;width:11px;height:11px;border:1px solid ' + LINE +
+        ';text-align:center;font-size:10px;line-height:11px;font-weight:700;vertical-align:-1px;">' + (on ? 'X' : '&nbsp;') + '</span> ' + label + '</span>';
     }
-
-    html += legendHTML() + '</div>';
+    html += '<div style="height:24px;page-break-before:always;"></div>';
+    html += '<table data-wide="1" cellspacing="0" cellpadding="0" style="' + table + 'border-bottom:0;"><tr>' +
+      '<td style="' + box + 'background:' + BAND + ';text-align:center;vertical-align:middle;font-size:13px;width:24%;"><b>DBT/ACT Skills</b><br>Diary Card</td>' +
+      '<td style="' + box + 'vertical-align:middle;width:22%;">Circled days are the days I worked on each skill</td>' +
+      '<td style="' + box + 'vertical-align:middle;">How often did you fill out the diary card this week?<br>' +
+      tick('Daily', n >= 7) + tick('4-6x', n >= 4 && n < 7) + tick('2-3x', n === 2 || n === 3) + tick('Once', n === 1) + '</td>' +
+      '<td style="' + box + 'vertical-align:middle;width:20%;white-space:nowrap;">DATE STARTED <b>' + esc(pretty(start)) + '</b></td></tr></table>';
+    html += '<table data-wide="1" cellspacing="0" cellpadding="0" style="' + table + '">';
+    MODULES.forEach(function (mod) {
+      var list = SKILLS.filter(function (sk) { return sk.m === mod.id; });
+      list.forEach(function (sk, i) {
+        html += '<tr>';
+        if (i === 0) html += '<td rowspan="' + list.length + '" style="' + box + 'font-size:13px;width:118px;">' + esc(mod.card) + '</td>';
+        html += '<td style="' + b + 'padding:4px 8px;font-size:12px;text-align:left;color:' + INK + ';">' + sk.n + '. ' + esc(sk.card[0]) +
+          (sk.card[1] ? ' <i style="font-size:11px;">(' + esc(sk.card[1]) + ')</i>' : '') + '</td>';
+        s.days.forEach(function (d) {
+          var on = entries[d] && entries[d].skills && entries[d].skills.indexOf(sk.n) >= 0;
+          html += '<td style="' + b + 'padding:3px 2px;font-size:11px;text-align:center;white-space:nowrap;width:44px;">' +
+            (on ? circled(DAY_CARD[weekday(d)]) : faint(DAY_CARD[weekday(d)])) + '</td>';
+        });
+        html += '</tr>';
+      });
+    });
+    html += '</table></div>';
     return html;
-  }
-
-  /** "How to read this card": small, scannable keys instead of a run-on paragraph. */
-  function legendHTML() {
-    var INK = '#1c1b22', INK2 = '#6b6a76', LINE = '#ecebf0', ACC = '#5b5bd6';
-    var badge = function (n) {
-      return '<span style="display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:rgba(91,91,214,.10);color:' + ACC +
-        ';font-size:12px;font-weight:600;text-align:center;margin-right:6px;">' + n + '</span>';
-    };
-    var cap = 'font-size:11px;font-weight:600;color:' + INK2 + ';text-transform:uppercase;letter-spacing:.06em;';
-    var cell = 'padding:6px 10px;font-size:13px;color:' + INK + ';border-top:1px solid ' + LINE + ';';
-    var h = '<div style="margin-top:32px;padding:16px;background:#f7f7f9;border-radius:12px;">';
-    h += '<div style="font-size:15px;font-weight:600;color:' + INK + ';margin-bottom:14px;">How to read this card</div>';
-
-    // Feelings: the 0–6 scale is really strength × duration, so show it as a grid.
-    h += '<div style="' + cap + 'margin-bottom:6px;">Feelings · highest that day</div>';
-    h += '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:6px;">';
-    h += '<tr><td style="padding:6px 10px 6px 0;"></td><td style="padding:6px 10px;font-size:12px;color:' + INK2 + ';">Brief</td><td style="padding:6px 10px;font-size:12px;color:' + INK2 + ';">Lasting</td></tr>';
-    [['Slight', 1, 4], ['Moderate', 2, 5], ['Intense', 3, 6]].forEach(function (r) {
-      h += '<tr><td style="' + cell + 'color:' + INK2 + ';padding-left:0;padding-right:20px;">' + r[0] + '</td><td style="' + cell + '">' + badge(r[1]) + '</td><td style="' + cell + '">' + badge(r[2]) + '</td></tr>';
-    });
-    h += '</table><div style="font-size:13px;color:' + INK2 + ';margin-bottom:18px;">' + badge(0) + 'Not felt at all</div>';
-
-    // Skills: three plain-language groups, one option per line.
-    h += '<div style="' + cap + 'margin-bottom:2px;">Using skills</div>';
-    [['Didn’t use', [[0, 'Didn’t think of them'], [1, 'Thought of them, didn’t want to'], [2, 'Thought of them, wanted to']]],
-     ['Tried', [[3, 'Couldn’t use them'], [4, 'Used them, didn’t help'], [5, 'Used them, helped']]],
-     ['Used without trying', [[6, 'Didn’t help'], [7, 'Helped']]]].forEach(function (g) {
-      h += '<div style="font-size:12px;color:' + INK2 + ';margin:10px 0 4px;">' + g[0] + '</div>';
-      g[1].forEach(function (x) { h += '<div style="font-size:13px;color:' + INK + ';line-height:1.5;margin:3px 0;">' + badge(x[0]) + esc(x[1]) + '</div>'; });
-    });
-    h += '<div style="height:18px;"></div>';
-
-    // Goals
-    h += '<div style="' + cap + 'margin-bottom:6px;">Goals</div>';
-    h += '<div style="font-size:13px;color:' + INK + ';line-height:1.9;">' +
-      '<span style="white-space:nowrap;margin-right:12px;">Urge: ' + badge(1) + 'weak to ' + badge(5) + 'strong</span> ' +
-      '<span style="white-space:nowrap;">Did it: <b>Y</b> yes, <b>N</b> no</span></div>';
-    return h + '</div>';
   }
 
   /** Plain-text version for email bodies / sharing. */

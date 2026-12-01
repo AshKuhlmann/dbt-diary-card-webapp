@@ -38,7 +38,7 @@ Deno.test('send now: card + PDF to therapist, copy to you', () => {
   assertEquals([m.to, m.bcc], ['lee@example.com', 'me@example.com']);
   assertStringIncludes(m.subject, 'Ash’s DBT diary card');
   assertStringIncludes(m.htmlBody, 'Hi Dr. Lee');
-  assertStringIncludes(m.htmlBody, '>Smoking</th>');
+  assertStringIncludes(m.htmlBody, '<b>Smoking</b><br>Urge 1-5');
   assertEquals(m.attachments.length, 1);
 });
 

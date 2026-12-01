@@ -167,7 +167,7 @@ Deno.test({ ...T, name: 'weekly card: preview, email via Mail app, PDF' }, () =>
   app.clickText('Send to Dr. Lee');
   assert(app.location.lastHref.startsWith('mailto:lee%40example.com?subject='), 'opens Mail without the Google helper');
   app.click('[data-action="print"]');
-  assertStringIncludes(app.$('#print-area').innerHTML, 'Daily ratings');
+  assertStringIncludes(app.$('#print-area').innerHTML, '*USED SKILLS');
 });
 
 Deno.test({ ...T, name: 'weekly card without a therapist email sends you to Settings' }, () => {

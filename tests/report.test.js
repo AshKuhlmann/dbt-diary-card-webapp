@@ -60,19 +60,39 @@ Deno.test('unnamed goals are left out of the card', () => {
   assertEquals(s.goals.map((g) => g.id), ['g1', 'g2']);
 });
 
-Deno.test('HTML card: goal columns, escaping, legend, empty days', () => {
+Deno.test('HTML card mirrors the paper card: grid, circled Y/N, scale keys, notes', () => {
   const html = R.buildHTML(week, { name: 'Ash', goals }, '2026-11-23', '2026-11-29');
   assertStringIncludes(html, 'Ash · Nov 23–29');
-  assertStringIncludes(html, '>Smoking</th>');
-  assertStringIncludes(html, '>Reach out to friends</th>');
+  assertStringIncludes(html, '<b>DBT/ACT Skills</b> Diary Card');
+  assertStringIncludes(html, '<b>Smoking</b><br>Urge 1-5');
+  assertStringIncludes(html, '<b>Reach out to friends</b><br>Urge 1-5');
+  assertStringIncludes(html, '<b>Mon</b> <span');
+  assertStringIncludes(html, '11/23');
+  // did it = Y circled; did not = N circled; unanswered = plain
+  assert(/font-weight:700;line-height:1.35;">Y<\/span> \/ N/.test(html), 'Y is circled when the goal was done');
+  assert(/Y \/ <span[^>]*>N<\/span>/.test(html), 'N is circled when it was not');
+  // the paper card's own wording
+  assertStringIncludes(html, '*Use the following scale to indicate the highest rating for the day');
+  assertStringIncludes(html, '6 = Urge/thought/feeling experienced intensely and endured');
+  assertStringIncludes(html, '*USED SKILLS');
+  assertStringIncludes(html, '7 = Didn’t try, used them, helped');
+  assertStringIncludes(html, 'Copyright 1999 Marsha M. Linehan, Ph.D.');
+  // notes are escaped
   assertStringIncludes(html, 'Hard &lt;b&gt;day&lt;/b&gt;');
   assert(!html.includes('<b>day</b>'), 'notes must be escaped');
-  assertStringIncludes(html, 'did it 1 of 2 days');
-  assertStringIncludes(html, 'Wise mind (2)');
-  assertStringIncludes(html, 'How to read this card');
-  assertStringIncludes(html, '>Lasting</td>');
-  assertStringIncludes(html, 'Used without trying');
-  assertEquals((html.match(/<tr><td/g) || []).length >= 7, true, 'one row per day');
+});
+
+Deno.test('HTML card, skills side: all 29 skills in card wording, practiced days circled, frequency ticked', () => {
+  const html = R.buildHTML(week, { goals }, '2026-11-23', '2026-11-29');
+  assertStringIncludes(html, 'Mindfulness Skills (Self-in-context)');
+  assertStringIncludes(html, '3. Wise mind <i style="font-size:11px;">(intuition; synthesis between emotional and rationale mind)</i>');
+  assertStringIncludes(html, '29. Acting Dialectically – Walking the Middle Path');
+  for (let i = 1; i <= 29; i++) assert(html.includes('>' + i + '. '), 'skill ' + i + ' is listed');
+  // Wise mind (3) used Mon and Tue; Radical Acceptance (17) Mon only → 3 circled day names in total
+  assertEquals((html.match(/line-height:1.35;">(Mon|Tues)<\/span>/g) || []).length, 3);
+  assert(/>X<\/span> 2-3x/.test(html), 'filled out twice → 2-3x is ticked');
+  assert(/>&nbsp;<\/span> Daily/.test(html));
+  assertStringIncludes(html, 'DATE STARTED <b>Mon, Nov 23</b>');
 });
 
 Deno.test('HTML card: names with markup are escaped', () => {
