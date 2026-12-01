@@ -5,7 +5,8 @@ A simple, friendly web app for filling out the DBT/ACT skills diary card on your
 - **Daily check-in in 5 short steps:** feelings (0–6), your goals (urge 1–5 + did it yes/no), skills used, how the skills went (0–7), and optional notes.
 - **Goals are yours:** anything you're working on, like smoking less or reaching out to friends. Add them the first time you fill out a day, or in Settings.
 - **Forgot a day?** Tap any day in the week strip to fill it in late.
-- **Weekly card:** see it, save it as a PDF, share it, or email it. A "How to read this card" key explains the scales.
+- **Weekly card:** laid out like the paper BRTC diary card, with the daily grid, circled Y / N, the card's own scale wording, notes, and the skills list with practiced days circled. See it, save it as a PDF, share it, or email it.
+- **Two looks:** a calm warm-paper default (light and dark), and an optional skeuomorphic "leather diary" theme you can switch on in **Settings → Appearance**.
 - **Skills reference:** all 29 skills with short descriptions; tap to mark one as used on any day.
 - **Progress:** a month calendar that fills in as you go, with current and best streaks.
 - **Reminder notifications:** pick as many times a day as you like. They stop once the day's card is done.

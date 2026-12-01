@@ -340,3 +340,23 @@ Deno.test({ ...T, name: 'no empty space to scroll into: bottom padding only wher
   assert(!app.$('#app').classList.contains('with-bar'));
   assertStringIncludes(app.$('footer.legal').textContent, 'stored on this device');
 });
+
+Deno.test({ ...T, name: 'appearance: default look unless the skeuomorphic theme is switched on' }, () => {
+  const app = bootApp({ hash: '#/settings' });
+  const root = app.document.documentElement;
+  assertEquals(root.getAttribute('data-theme'), null, 'skeuomorphic is opt-in');
+  const sw = app.$('[data-cfg="skeuo"]');
+  sw.checked = true;
+  sw.dispatchEvent(new app.document.defaultView.Event('change', { bubbles: true }));
+  assertEquals(root.getAttribute('data-theme'), 'skeuo');
+  assertEquals(app.config().skeuo, true);
+
+  const again = bootApp({ config: { skeuo: true, goals: [] } });
+  assertEquals(again.document.documentElement.getAttribute('data-theme'), 'skeuo', 'remembered on next launch');
+});
+
+Deno.test({ ...T, name: 'home shows a streak badge once there is a streak' }, () => {
+  assert(!bootApp().$('.streak-pill'));
+  const app = bootApp({ entries: { [localDate(-1)]: { done: true }, [today]: { done: true } } });
+  assertStringIncludes(app.$('.streak-pill').textContent, '2');
+});

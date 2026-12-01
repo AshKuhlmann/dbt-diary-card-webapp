@@ -13,7 +13,7 @@
   'use strict';
   var R = DiaryReport;
   // Shown once after you tap "Update". Change this line with each release.
-  var WHATS_NEW = 'New: a Mac layout, and no more empty space at the bottom of pages.';
+  var WHATS_NEW = 'New look, an optional skeuomorphic theme in Settings, and a weekly card that matches the paper one.';
   var $app = document.getElementById('app');
 
   // ---------------- icons (one consistent line set) ----------------
@@ -39,6 +39,7 @@
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
     scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+    flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
   };
@@ -63,10 +64,22 @@
   delete config.trackers; delete config.welcomed; // from an earlier version
   if (!config.secret) config.secret = randomId();
   store(KEY_C, config);
+  applyTheme();
   var dirty = load(KEY_DIRTY, {});
 
   function saveEntries() { store(KEY_E, entries); }
-  function saveConfig(sync) { store(KEY_C, config); if (sync !== false) scheduleSync(); }
+  function saveConfig(sync) { store(KEY_C, config); applyTheme(); if (sync !== false) scheduleSync(); }
+  // The default look, or the opt-in skeuomorphic "leather diary" (Settings → Appearance).
+  function applyTheme() {
+    var root = document.documentElement, skeuo = !!config.skeuo;
+    if (skeuo) root.setAttribute('data-theme', 'skeuo'); else root.removeAttribute('data-theme');
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < metas.length; i++) {
+      var m = metas[i];
+      if (!m.getAttribute('data-default')) m.setAttribute('data-default', m.getAttribute('content'));
+      m.setAttribute('content', skeuo ? 'rgb(154, 106, 63)' : m.getAttribute('data-default'));
+    }
+  }
   function randomId() {
     var a = new Uint8Array(16); window.crypto.getRandomValues(a);
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
@@ -224,7 +237,8 @@
 
     html += '<div class="header"><div><h1 class="title-lg">' + hi + (config.name ? ',<br>' + esc(config.name) : '') + '</h1>' +
       '<p class="caption">' + esc(R.pretty(t)) + '</p></div>' +
-      '<button class="icon-btn" data-go="#/settings" aria-label="Settings">' + icon('settings') + '</button></div>';
+      '<div class="header-actions">' + (s ? '<span class="streak-pill" aria-label="' + s + ' day streak">' + icon('flame') + s + '</span>' : '') +
+      '<button class="icon-btn" data-go="#/settings" aria-label="Settings">' + icon('settings') + '</button></div></div>';
 
     html += '<div class="home-grid"><div class="home-today"><p class="section-label">Today</p><div class="card pad today">';
     if (done) {
@@ -703,6 +717,11 @@
         '<div style="margin-top:12px"><button class="btn sm" data-action="connect">Connect</button></div>';
     }
     html += '</div>';
+
+    // Appearance
+    html += '<p class="section-label">Appearance</p><div class="card pad">' +
+      toggle('Skeuomorphic look', 'skeuo', !!c.skeuo) +
+      '<p class="caption" style="margin-top:12px">A leather-bound diary: stitched leather, lined paper, glossy buttons and a flip-clock streak.</p></div>';
 
     // Backup
     html += '<p class="section-label">Backup</p><div class="card list">' +

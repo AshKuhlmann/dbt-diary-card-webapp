@@ -8,7 +8,7 @@ const html = read('index.html');
 const report = read('report.js');
 
 // Strip the token blocks (`:root { ... }`, including the dark-mode one) so we can check everything else.
-const cssOutsideTokens = css.replace(/:root\s*\{[^}]*\}/g, '');
+const cssOutsideTokens = css.replace(/:root[^{]*\{[^}]*\}/g, '');
 
 Deno.test('colors come only from design tokens', () => {
   const hex = cssOutsideTokens.replace(/url\("data:[^"]*"\)/g, '').match(/#[0-9a-fA-F]{3,8}\b/g) || [];
@@ -17,8 +17,8 @@ Deno.test('colors come only from design tokens', () => {
 });
 
 Deno.test('dark mode defines the same tokens as light mode', () => {
-  const [light, dark] = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => new Set([...m[1].matchAll(/(--[\w-]+):/g)].map((x) => x[1])));
-  const colorTokens = ['--bg', '--surface', '--fill', '--fill-press', '--ink', '--ink-2', '--ink-3', '--line', '--line-strong', '--accent', '--accent-ink', '--accent-soft', '--bar', '--m-mind', '--m-dt', '--m-ie', '--m-er', '--m-other'];
+  const [light, dark] = [...css.matchAll(/:root[^{]*\{([^}]*)\}/g)].map((m) => new Set([...m[1].matchAll(/(--[\w-]+):/g)].map((x) => x[1])));
+  const colorTokens = ['--bg', '--surface', '--fill', '--fill-press', '--ink', '--ink-2', '--ink-3', '--line', '--line-strong', '--accent', '--accent-ink', '--accent-soft', '--accent-press', '--bar', '--m-mind', '--m-dt', '--m-ie', '--m-er', '--m-other'];
   for (const t of colorTokens) {
     assert(light.has(t), `light mode is missing ${t}`);
     assert(dark.has(t), `dark mode is missing ${t}`);
