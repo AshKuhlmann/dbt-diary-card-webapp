@@ -472,9 +472,11 @@ Deno.test({ ...T, name: 'sync problems are shown, not swallowed' }, async () => 
   assert(!app.$('.notice'));
   await until(() => app.storage.has('dc.sync'), 4000);
   app.go('#/settings').go('#/');
-  assertStringIncludes(app.$('.notice').textContent, 'resetConnection');
+  assertStringIncludes(app.$('.notice').textContent, 'linked to an earlier copy');
   app.go('#/settings');
-  assertStringIncludes(app.text(), 'isn’t reaching Google');
+  assertStringIncludes(app.text(), 'not working right now');
+  assertStringIncludes(app.$('.err-box .err-title').textContent, 'linked to an earlier copy');
+  assert(app.$$('.err-box li').some((li) => li.textContent.includes('resetConnection')), 'the fix is laid out as steps');
 
   const ok = bootApp({ config: cfg, storage: { 'dc.sync': JSON.stringify({ ok: Date.now(), lastSent: '2026-11-29', sendError: '' }) }, hash: '#/settings' });
   assertStringIncludes(ok.text(), 'Last synced just now');

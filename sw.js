@@ -9,7 +9,7 @@
  */
 // Offline support, update flow, and reminder notifications.
 // CACHE is stamped by `deno task build` from the files' contents, so every change triggers an update.
-var CACHE = 'diary-card-99b80863d4';
+var CACHE = 'diary-card-3ca3c3892c';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'report.js', 'manifest.webmanifest', 'manifest-skeuo.webmanifest', 'icons/icon.svg', 'icons/icon-skeuo.svg', 'icons/apple-touch-icon.png', 'icons/apple-touch-icon-skeuo.png', 'icons/icon-skeuo-192.png', 'icons/icon-skeuo-512.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 // Install: download a fresh copy of every file. Wait (no skipWaiting) so the app can offer "Update".

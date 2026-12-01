@@ -184,25 +184,42 @@
     c.appUrl = location.href.split('#')[0];
     return c;
   }
-  // Talking to the Google helper. Every failure is turned into a plain-language message that says what to do.
-  var REDEPLOY = 'In Apps Script, choose Deploy → Manage deployments → the pencil icon → Version: New version → Deploy.';
-  var FRESH_CODE = 'Tap Copy setup code, paste it over everything in Apps Script, click Save, then ' + REDEPLOY.replace('In Apps Script, choose ', '');
-  var ACCESS = 'Google asked for a sign-in instead of letting the app in. In Apps Script, choose Deploy → Manage deployments → the pencil icon, set “Who has access” to Anyone (not “Anyone with a Google account”), and click Deploy.';
-  function helperError(msg, server) { var err = new Error(msg); err.server = !!server; return err; }
+  // Talking to the Google helper. Every failure becomes a short title plus numbered steps that say what to do;
+  // the toast shows only the title, the steps are shown in Settings (see errorBox).
+  var STEP = {
+    deploy: 'Then redeploy: Deploy → Manage deployments → pencil icon → Version: New version → Deploy.',
+    paste: 'Tap Copy setup code, paste it over everything in Apps Script, and click Save.',
+    access: 'In Apps Script, open Deploy → Manage deployments → pencil icon. Set Who has access to Anyone (not “Anyone with a Google account”) and click Deploy.',
+    reset: 'In Apps Script, choose resetConnection in the menu next to ▶ Run, then press Run. If it isn’t listed, do the step above first.',
+    url: 'In Apps Script, open Deploy → Manage deployments and copy the Web app URL (it ends in /exec). Paste it here and tap Connect.'
+  };
+  // steps: plain strings (numbered), or [what you see, what to do] pairs (shown as cases under an intro line).
+  function helperError(title, steps, opts) {
+    opts = opts || {};
+    var flat = (steps || []).map(function (x) { return Array.isArray(x) ? x.join(': ') : x; });
+    var err = new Error([title, opts.intro || ''].concat(flat).join(' '));
+    err.title = title; err.steps = steps || []; err.intro = opts.intro || ''; err.server = !opts.offline; err.check = !!opts.check;
+    return err;
+  }
   function explainServerError(m) {
     m = String(m || '');
-    if (/linked to a different device/i.test(m)) return 'This Google helper is still linked to an earlier copy of the app (removing the app from the Home Screen, or using another browser, makes a new copy). To link it here: in Apps Script, choose resetConnection in the toolbar and press Run. If it isn’t in the list, tap Copy setup code, paste it over the old code and click Save first. Then tap Connect again. Your backed-up entries come back automatically.';
-    if (/authoriz|permission|required permissions/i.test(m)) return 'Google needs your permission again (this happens after the code changes). In Apps Script, choose setup in the toolbar, press Run, and allow access. Then try again.';
-    if (/too many times|quota|limit exceeded/i.test(m)) return 'Google’s daily limit for your account is used up (free accounts can send about 100 emails a day). It will work again tomorrow.';
-    if (/invalid email|invalid argument.*@/i.test(m)) return 'Google rejected an email address. Check your therapist’s email in Settings for typos.';
-    if (/unknown action|bad request|is not defined|not a function/i.test(m)) return 'Your Google helper is an older version than the app. ' + FRESH_CODE;
-    return m || 'The Google helper hit a problem it didn’t explain.';
+    if (/linked to a different device/i.test(m)) return helperError('Your helper is linked to an earlier copy of the app', [
+      'This happens after removing the app from the Home Screen, or when using another browser.',
+      STEP.paste, STEP.reset, 'Tap Connect again. Your backed-up entries come back automatically.']);
+    if (/authoriz|permission|required permissions/i.test(m)) return helperError('Google needs your permission again', [
+      'In Apps Script, choose resetConnection in the menu next to ▶ Run, press Run, and allow access.', 'Tap Connect again.']);
+    if (/too many times|quota|limit exceeded/i.test(m)) return helperError('Google’s daily email limit is used up', [
+      'Free Google accounts can send about 100 emails a day. It will work again tomorrow.']);
+    if (/invalid email|invalid argument.*@/i.test(m)) return helperError('Google rejected an email address', [
+      'Check your therapist’s email above for typos.']);
+    if (/unknown action|bad request|is not defined|not a function/i.test(m)) return helperError('Your helper is an older version than the app', [STEP.paste, STEP.deploy]);
+    return helperError('Your helper hit a problem', [m || 'It didn’t say what went wrong. Try again in a few minutes.']);
   }
   function api(action, extra) {
     var body = { action: action, secret: config.secret };
     if (action !== 'pull') body.config = publicConfig(); // a restore must not overwrite the backed-up settings first
     if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
-    if (!navigator.onLine) return Promise.reject(helperError('You’re offline. Your entries are safe on this device and will be sent once you’re back online.'));
+    if (!navigator.onLine) return Promise.reject(helperError('You’re offline', ['Your entries are safe on this device and will be sent once you’re back online.'], { offline: true }));
     return fetch(config.scriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -210,29 +227,59 @@
       redirect: 'follow'
     }).then(function (r) {
       return r.text().then(function (text) {
-        if (r.status === 404) throw helperError('Google can’t find a helper at that address. The deployment may have been deleted or archived. In Apps Script, choose Deploy → Manage deployments and copy the Web app URL again.', true);
-        if (r.status === 401 || r.status === 403) throw helperError(ACCESS, true);
-        if (r.status >= 500) throw helperError('Google’s servers had a problem (error ' + r.status + '). This is usually brief, so try again in a few minutes.', true);
+        if (r.status === 404) throw helperError('Google can’t find your helper', ['The deployment may have been deleted or archived.', STEP.url]);
+        if (r.status === 401 || r.status === 403) throw helperError('Google asked for a sign-in', [STEP.access]);
+        if (r.status >= 500) throw helperError('Google’s servers had a problem', ['This is usually brief. Try again in a few minutes.']);
         var j;
         try { j = JSON.parse(text); } catch (e) {
-          if (/doPost/.test(text)) throw helperError('The helper was deployed without its code. ' + FRESH_CODE, true);
-          if (/accounts\.google|sign in|ServiceLogin/i.test(text)) throw helperError(ACCESS, true);
-          throw helperError('Google answered, but not with what the app expected. Check that you copied the Web app URL (ending in /exec) and that the latest setup code is deployed. ' + REDEPLOY, true);
+          if (/doPost/.test(text)) throw helperError('Your helper was deployed without its code', [STEP.paste, STEP.deploy]);
+          if (/accounts\.google|sign in|ServiceLogin/i.test(text)) throw helperError('Google asked for a sign-in', [STEP.access]);
+          throw helperError('Google gave an unexpected answer', ['Check that the address ends in /exec.', STEP.paste, STEP.deploy], { check: true });
         }
-        if (!j.ok) throw helperError(explainServerError(j.error), true);
+        if (!j.ok) throw explainServerError(j.error);
+        if (syncState.fail) { delete syncState.fail; store('dc.sync', syncState); } // it works again
         return j;
       });
     }, function () {
-      // The browser blocks the reply when Google sends a sign-in page instead of the helper's answer.
-      throw helperError('The app couldn’t reach your Google helper. Usually this means “Who has access” isn’t set to Anyone: in Apps Script, choose Deploy → Manage deployments → the pencil icon, set Who has access to Anyone, and click Deploy. If it already is, check your internet connection.', true);
+      // The browser only says "failed": a sign-in page, an authorization page and a missing deployment all look
+      // the same from here. Opening the address in a tab shows which one it is.
+      throw helperError('Couldn’t reach your Google helper', [
+        ['“Helper is running”', 'The helper is fine. Check your internet and try again.'],
+        ['A Google sign-in page', 'In Apps Script: Deploy → Manage deployments → pencil icon. Set Who has access to Anyone, then Deploy.'],
+        ['Authorization needed, or an error', 'In Apps Script, run resetConnection and allow access. Then Deploy → Manage deployments → pencil icon → Version: New version → Deploy.'],
+        ['“File not found” or “unable to open”', 'Copy the Web app URL (ending in /exec) again from Deploy → Manage deployments, and reconnect.']
+      ], { check: true, intro: 'Open your helper, then find what you see below.' });
     });
   }
+  // A failure, laid out: bold title, numbered steps, and a button to open the helper when that helps.
+  function errorBox(e, url) {
+    if (!e || !e.title) return '';
+    var steps = e.steps || [], cases = steps.length && Array.isArray(steps[0]);
+    var button = e.check && url ? '<a class="btn secondary sm" href="' + esc(url) + '" target="_blank" rel="noopener">Check my helper</a>' : '';
+    var h = '<div class="err-box" role="alert"><p class="err-title">' + icon('alert') + '<span>' + esc(e.title) + '</span></p>';
+    if (e.intro) h += '<p class="err-step">' + esc(e.intro) + '</p>' + button;
+    if (cases) h += '<dl class="err-cases">' + steps.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl>';
+    else if (steps.length === 1) h += '<p class="err-step">' + esc(steps[0]) + '</p>';
+    else if (steps.length) h += '<ol class="err-steps">' + steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>';
+    if (!e.intro) h += button;
+    return h + '</div>';
+  }
+  // A button's request failed: a short toast, and the full steps wait in Settings → Auto-email.
+  function helperFailed(err) {
+    if (!err.title) return toast(err.message || 'Something went wrong');
+    toast(err.title + (err.server && !/^#\/settings/.test(location.hash) ? ' · see Settings' : ''));
+    if (!err.server) return;
+    syncState.fail = { since: (syncState.fail && syncState.fail.since) || Date.now(), err: errData(err) };
+    store('dc.sync', syncState);
+    if (/^#\/settings/.test(location.hash)) refreshSettings();
+  }
+  function errData(err) { return { title: err.title || err.message, steps: err.steps || [], intro: err.intro || '', check: !!err.check }; }
   // How the last sync went, so a broken connection is never silent.
   var syncState = load('dc.sync', {});
   function syncProblem() {
     if (!config.scriptUrl) return '';
     var f = syncState.fail;
-    if (f && f.msg) return 'Your card isn’t reaching Google: ' + f.msg;
+    if (f && (f.err || f.msg)) return 'Your card isn’t reaching Google. ' + (f.err ? f.err.title : f.msg) + '. Tap to see how to fix it.';
     if (f && Date.now() - f.since > 12 * 3600e3) return 'Your card hasn’t reached Google since ' + ago(f.since).replace(' ago', '') + ' ago. Check your connection, then open Settings.';
     if (syncState.sendError) return 'The automatic email didn’t send (' + syncState.sendError + '). It will try again.';
     return '';
@@ -247,7 +294,8 @@
       syncState = { ok: Date.now(), lastSent: j.lastSent || '', sendError: j.sendError || '' };
       store('dc.sync', syncState);
     }, function (err) {
-      syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), msg: err.server ? err.message : '' }; // offline is not a problem worth flagging
+      // offline is not a problem worth flagging
+      syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), err: err.server ? errData(err) : null };
       store('dc.sync', syncState);
       throw err;
     });
@@ -690,7 +738,7 @@
       toast('Sending…');
       var wk = {}; R.range(start, end).forEach(function (d) { if (entries[d]) wk[d] = entries[d]; });
       api('send', { start: start, end: end, entries: wk }).then(function (j) { toast('Sent to ' + j.sentTo); })
-        .catch(function (err) { toast('Couldn’t send: ' + err.message); });
+        .catch(helperFailed);
       return;
     }
     var subject = (config.name ? config.name + '’s' : 'My') + ' diary card, ' + R.prettyRange(start, end);
@@ -780,7 +828,7 @@
       saveConfig(false); renderSettings(); toast('Reminders are on');
     }).catch(function (err) {
       config.pushOn = false; saveConfig(false); renderSettings();
-      toast(err && err.message ? err.message : 'Couldn’t turn on reminders');
+      if (err && err.title) helperFailed(err); else toast(err && err.message ? err.message : 'Couldn’t turn on reminders');
     });
   }
 
@@ -810,8 +858,9 @@
       '<button class="btn secondary sm" data-action="confirm-email">This address is right</button>';
   }
   function syncStatus() {
-    var problem = syncProblem(), h = '';
-    if (problem) h += '<p class="caption warn" style="margin-top:12px">' + esc(problem) + '</p>';
+    var problem = syncProblem(), h = '', f = syncState.fail;
+    if (f && f.err) h += errorBox(f.err, config.scriptUrl);
+    else if (problem) h += '<p class="caption warn" style="margin-top:12px">' + esc(problem) + '</p>';
     else if (syncState.ok) h += '<p class="caption" style="margin-top:12px">Last synced ' + ago(syncState.ok) + '.' +
       (syncState.lastSent ? ' Last sent to your therapist ' + esc(R.pretty(syncState.lastSent)) + '.' : '') + '</p>';
     return h;
@@ -845,7 +894,8 @@
 
     // Auto-email
     html += '<p class="section-label">Auto-email</p><div class="card pad">' +
-      '<p class="status ' + (connected && !(syncState.fail && syncState.fail.msg) ? 'on' : '') + '">' + (connected ? 'Connected to your Google account' : 'Not set up') + '</p>' + (connected ? syncStatus() : '');
+      '<p class="status ' + (connected && !(syncState.fail && (syncState.fail.err || syncState.fail.msg)) ? 'on' : '') + '">' +
+      (connected ? (syncState.fail && (syncState.fail.err || syncState.fail.msg) ? 'Connected, but not working right now' : 'Connected to your Google account') : 'Not set up') + '</p>' + (connected ? syncStatus() : '');
     if (connected) {
       html += '<div class="divider"></div>' +
         toggle('Send my card before each session', 'autoSend', c.autoSend) +
@@ -867,7 +917,7 @@
         '<button class="btn secondary sm" data-action="copy-code">' + icon('copy') + 'Copy setup code</button>' +
         '<div class="divider"></div>' +
         field('Web app URL', '<input type="url" id="script-url" placeholder="https://script.google.com/macros/s/…" autocapitalize="off">') +
-        '<p class="caption warn" id="connect-error" role="alert" hidden></p>' +
+        '<div id="connect-error" hidden></div>' +
         '<div style="margin-top:12px"><button class="btn sm" data-action="connect">Connect</button></div>';
     }
     html += '</div>';
@@ -962,7 +1012,7 @@
     },
     'push-test': function () {
       toast('Sending…');
-      api('push-test', { endpoint: load('dc.pushEndpoint', null) }).then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(function (err) { toast(err.message); });
+      api('push-test', { endpoint: load('dc.pushEndpoint', null) }).then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(helperFailed);
     },
     'apply-update': function () { applyUpdate(); },
     'copy-code': function () { copyCode(); },
@@ -971,7 +1021,7 @@
       toast('Sending test…');
       var recent = {}, from = R.addDays(today(), -14);
       Object.keys(entries).forEach(function (k) { if (k >= from) recent[k] = entries[k]; });
-      api('test', { entries: recent }).then(function (j) { toast('Test sent to ' + j.sentTo); }).catch(function (err) { toast(err.message); });
+      api('test', { entries: recent }).then(function (j) { toast('Test sent to ' + j.sentTo); }).catch(helperFailed);
     },
     'export': function () {
       var blob = new Blob([JSON.stringify({ app: 'dbt-diary-card', version: 2, exported: new Date().toISOString(), config: config, entries: entries }, null, 2)], { type: 'application/json' });
@@ -983,7 +1033,7 @@
     'import': function () { document.getElementById('import-file').click(); },
     'pull': function () {
       if (!confirm('Merge your Google backup into this device?')) return;
-      api('pull').then(function (j) { mergeEntries(j.entries || {}); toast('Restored'); }).catch(function (err) { toast(err.message); });
+      api('pull').then(function (j) { mergeEntries(j.entries || {}); toast('Restored'); }).catch(helperFailed);
     }
   };
   document.addEventListener('click', function (ev) {
@@ -1069,9 +1119,11 @@
     }
   }
 
-  function connectError(msg) {
+  function connectError(e, url) {
     var el = document.getElementById('connect-error');
-    if (el) { el.textContent = msg; el.hidden = !msg; }
+    if (!el) return;
+    el.innerHTML = !e ? '' : typeof e === 'string' ? errorBox({ title: 'That address won’t work', steps: [e] }) : errorBox(e, url);
+    el.hidden = !e;
   }
   function connect() {
     var url = (document.getElementById('script-url').value || '').trim();
@@ -1105,7 +1157,7 @@
     }).catch(function (err) {
       config.scriptUrl = '';
       toast('Couldn’t connect');
-      connectError(err.message);
+      connectError(errData(err), url);
     });
   }
 

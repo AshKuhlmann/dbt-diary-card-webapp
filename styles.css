@@ -275,7 +275,19 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .topbar.home-bar.show { transform: none; visibility: visible; transition: transform .25s var(--ease); }
 .topbar.home-bar .streak-pill { justify-self: start; }
 .topbar.home-bar .icon-btn { justify-self: end; }
-#connect-error { margin-top: 12px; line-height: 1.45; }
+#connect-error { margin-top: 12px; }
+/* A helper error: bold title, then numbered steps that are easy to follow one at a time */
+.err-box { margin-top: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--fill); border: 1px solid var(--danger); }
+.err-title { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; color: var(--danger); }
+.err-title .i { width: 20px; height: 20px; margin-top: 1px; }
+.err-step { margin: 8px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink); }
+.err-steps { margin: 10px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.45; color: var(--ink); }
+.err-steps li + li { margin-top: 8px; }
+.err-box .btn { margin-top: 12px; }
+.err-cases { margin: 14px 0 0; }
+.err-cases dt { font-size: 15px; font-weight: 600; color: var(--ink); }
+.err-cases dd { margin: 2px 0 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.err-cases dd + dt { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 @media (min-width: 960px) { .topbar.home-bar { display: none; } }
 
 .progress { display: grid; gap: 4px; margin: 0 0 28px; }
@@ -533,7 +545,7 @@ kbd {
   position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 12px); z-index: 100;
   transform: translate(-50%, -12px); opacity: 0; pointer-events: none;
   background: var(--ink); color: var(--bg);
-  padding: 10px 16px; border-radius: var(--r-pill); font-size: 15px; font-weight: 500;
+  padding: 10px 16px; border-radius: var(--r-lg); font-size: 15px; font-weight: 500; line-height: 1.35;
   max-width: calc(100vw - 32px); text-align: center;
   transition: opacity .2s, transform .2s var(--ease);
 }
