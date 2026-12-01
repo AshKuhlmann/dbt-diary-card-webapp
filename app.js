@@ -538,8 +538,8 @@
     html += '<div class="card week-switch"><button class="icon-btn plain" data-go="#/report/' + R.addDays(end, -7) + '" aria-label="Previous week">' + icon('left') + '</button>' +
       '<span class="label">' + esc(R.prettyRange(start, end)) + '</span>' +
       '<button class="icon-btn plain" data-go="#/report/' + R.addDays(end, 7) + '" aria-label="Next week"' + (end >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>';
+    html += '<p class="caption swipe-hint">Swipe the card sideways to see all of it.</p>';
     html += '<div class="paper">' + R.buildHTML(entries, config, start, end) + '</div>';
-    html += '<p class="caption" style="text-align:center;margin-top:12px">Scroll the tables sideways to see every column.</p>';
     html += '<div class="bar"><div class="inner">' +
       '<button class="btn secondary back" data-action="share" data-start="' + start + '" data-end="' + end + '" aria-label="Share">' + icon('share') + '</button>' +
       '<button class="btn secondary back" data-action="print" data-start="' + start + '" data-end="' + end + '" aria-label="Save as PDF">' + icon('download') + '</button>' +
