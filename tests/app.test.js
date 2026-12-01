@@ -95,6 +95,21 @@ Deno.test({ ...T, name: 'progress: streaks, best streak, joined calendar runs, m
   assertStringIncludes(app2.text(), 'Three days in a row');
 });
 
+Deno.test({ ...T, name: 'calendar: a day finished on a later date is marked as done later' }, () => {
+  const past = localDate(-1); // yesterday may sit in last month at the start of a month
+  const app = bootApp({ entries: { [past]: { emotions: { joy: 2 } } }, hash: '#/day/' + past + '/notes' });
+  app.clickText('Save');
+  assertEquals(app.entries()[past].doneOn, today);
+  app.go('#/');
+  if (!app.$('.cal-day.done.late')) app.click('[data-action="month"][aria-label="Previous month"]');
+  assert(app.$('.cal-day.done.late'), 'yesterday, finished today, is shown as done later');
+
+  const onTime = bootApp({ hash: '#/day/' + today + '/notes', entries: { [today]: { emotions: { joy: 2 } } } });
+  onTime.clickText('Save');
+  onTime.go('#/');
+  assert(onTime.$('.cal-day.done.is-today') && !onTime.$('.cal-day.late'), 'finished on the day is plain done');
+});
+
 Deno.test({ ...T, name: 'calendar month navigation stops at the current month' }, () => {
   const app = bootApp();
   assert(app.$('[data-action="month"][aria-label="Next month"]').hasAttribute('disabled'));

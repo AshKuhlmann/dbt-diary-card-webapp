@@ -207,13 +207,16 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .cal-day[disabled] { color: var(--ink-3); opacity: .5; }
 .cal-day.partial { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .cal-day.done { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+/* done later (caught up on a later day): still complete, but a lighter tint so on-the-day days stand out */
+.cal-day.done.late { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); color: var(--accent-press); }
 .cal-day.is-today { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .cal-day.done.is-today { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--accent); }
-.cal-legend { display: flex; align-items: center; gap: 16px; margin: 14px 4px 0; font-size: 13px; color: var(--ink-2); }
+.cal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 14px 4px 0; font-size: 13px; color: var(--ink-2); }
 .cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .cal-legend .caption { margin-left: auto; color: var(--ink-3); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot.done { background: var(--accent); }
+.dot.late { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); }
 .dot.partial { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 
 .list { overflow: hidden; }
@@ -627,11 +630,17 @@ kbd {
   --sk-grey-1: #ffffff;
   --sk-grey-2: #eef0f3;
   --sk-grey-3: #d9dde3;
-  --sk-flip-1: #444444;
-  --sk-flip-2: #262626;
-  --sk-flip-3: #050505;
-  --sk-flip-4: #1c1c1c;
-  --sk-flip-ink: #f6f6f6;
+  --sk-flip-1: #3d3d3d;
+  --sk-flip-2: #2b2b2b;
+  --sk-flip-3: #1e1e1e;
+  --sk-flip-4: #161616;
+  --sk-flip-gap: #000000;
+  --sk-flip-ink: #ffffff;
+  --sk-flip-ink-2: #d6d6d6;
+  --sk-late-1: #d7e8ff;
+  --sk-late-2: #b5d3fb;
+  --sk-late-3: #9cc2f5;
+  --sk-late-4: #b3d1fa;
   --sk-tab-1: #434343;
   --sk-tab-2: #1f1f1f;
   --sk-tab-3: #090909;
@@ -717,22 +726,84 @@ kbd {
 }
 [data-theme="skeuo"] .toggle input { box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35); }
 
-/* flip-clock numbers */
-[data-theme="skeuo"] .stat-num {
-  position: relative; display: inline-block; min-width: 48px; padding: 8px 8px 7px;
-  border-radius: var(--r-xs);
-  background: linear-gradient(var(--sk-flip-1) 0%, var(--sk-flip-2) 49%, var(--sk-flip-3) 50%, var(--sk-flip-4) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 3px 5px rgba(0, 0, 0, .45);
-  color: var(--sk-flip-ink); font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-weight: 700;
+/* in-step links become small glossy buttons, so they read as tappable on the lined paper */
+[data-theme="skeuo"] .step-tools .link {
+  padding: 7px 14px; border-radius: var(--r-pill); font-size: 14px; font-weight: 600;
+  background: var(--sk-grey); border: 1px solid var(--line-strong); color: var(--accent-press);
+  box-shadow: inset 0 1px 0 var(--sk-grey-1), 0 1px 2px rgba(0, 0, 0, .2); text-shadow: 0 1px 0 var(--sk-grey-1);
 }
-[data-theme="skeuo"] .stat-num::after {
+[data-theme="skeuo"] .step-tools .link .i { width: 16px; height: 16px; }
+[data-theme="skeuo"] .step-tools .link:active { box-shadow: inset 0 2px 4px rgba(0, 0, 0, .25); }
+
+/* iOS 6 press states: glossy buttons darken; white controls and table rows light up blue while held */
+[data-theme="skeuo"] .btn:active { filter: brightness(.82); }
+[data-theme="skeuo"] .btn.secondary:active,
+[data-theme="skeuo"] .seg button:active,
+[data-theme="skeuo"] .chip:active,
+[data-theme="skeuo"] .step-tools .link:active,
+[data-theme="skeuo"] .option:active,
+[data-theme="skeuo"] .skill-row:active {
+  background: var(--sk-gloss); border-color: var(--accent-press); color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); text-shadow: 0 -1px 0 rgba(0, 0, 0, .4);
+  filter: none; transform: none; transition: none;
+}
+[data-theme="skeuo"] .option:active .caption, [data-theme="skeuo"] .skill-row:active .caption { color: inherit; }
+[data-theme="skeuo"] .icon-btn.nav:active,
+[data-theme="skeuo"] .header .icon-btn:active { filter: brightness(.75); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .55); }
+[data-theme="skeuo"] .topbar .center .icon-btn:active { background: rgba(0, 0, 0, .3); }
+
+/* iOS 6 navigation: both pages slide the full width together; the leather bar and bottom toolbar stay put */
+[data-theme="skeuo"] .topbar, [data-theme="skeuo"] .header { view-transition-name: navbar; }
+[data-theme="skeuo"] .bar { view-transition-name: toolbar; }
+[data-theme="skeuo"] .progress { view-transition-name: progress; }
+[data-theme="skeuo"] #side { view-transition-name: side; }
+[data-theme="skeuo"]::view-transition-group(*) { animation-duration: .35s; animation-timing-function: cubic-bezier(.42, 0, .58, 1); }
+[data-theme="skeuo"]::view-transition-old(root),
+[data-theme="skeuo"]::view-transition-new(root) { mix-blend-mode: normal; animation-duration: .35s; animation-timing-function: cubic-bezier(.42, 0, .58, 1); animation-fill-mode: both; }
+[data-nav="push"]::view-transition-old(root) { animation-name: sk-out-left; }
+[data-nav="push"]::view-transition-new(root) { animation-name: sk-in-right; }
+[data-nav="pop"]::view-transition-old(root) { animation-name: sk-out-right; }
+[data-nav="pop"]::view-transition-new(root) { animation-name: sk-in-left; }
+@keyframes sk-out-left { to { transform: translateX(-100%); } }
+@keyframes sk-in-right { from { transform: translateX(100%); } }
+@keyframes sk-out-right { to { transform: translateX(100%); } }
+@keyframes sk-in-left { from { transform: translateX(-100%); } }
+
+/* flip-clock numbers: one card per digit, two halves with a hinge between them */
+[data-theme="skeuo"] .stat-num { display: inline-flex; gap: 3px; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-weight: 700; font-size: 30px; line-height: 1; letter-spacing: 0; }
+[data-theme="skeuo"] .flip {
+  position: relative; display: grid; place-items: center; width: 38px; height: 50px;
+  border-radius: var(--r-xs);
+  background: linear-gradient(var(--sk-flip-1) 0%, var(--sk-flip-2) 50%, var(--sk-flip-3) 50%, var(--sk-flip-4) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 -1px 0 rgba(255, 255, 255, .06), 0 1px 0 var(--sk-flip-gap), 0 3px 6px rgba(0, 0, 0, .4);
+  color: var(--sk-flip-ink); text-shadow: 0 -1px 0 rgba(0, 0, 0, .7);
+}
+@supports (-webkit-background-clip: text) or (background-clip: text) {
+  /* the lower half of the digit sits a touch darker, as on a real flap */
+  [data-theme="skeuo"] .flip { -webkit-text-fill-color: transparent; }
+  [data-theme="skeuo"] .flip::before {
+    content: attr(data-d); position: absolute; inset: 0; display: grid; place-items: center;
+    background: linear-gradient(var(--sk-flip-ink) 50%, var(--sk-flip-ink-2) 50%); -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; text-shadow: none;
+  }
+}
+/* the hinge: a dark gap with a faint lit edge below it */
+[data-theme="skeuo"] .flip::after {
   content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px;
-  background: rgba(0, 0, 0, .85); box-shadow: 0 1px 0 rgba(255, 255, 255, .12);
+  background: var(--sk-flip-gap); box-shadow: 0 1px 0 rgba(255, 255, 255, .1);
+}
+[data-theme="skeuo"] .stat .caption { margin-top: 8px; }
+
+/* done later: a paler gloss, so on-the-day days still stand out */
+[data-theme="skeuo"] .cal-day.done.late,
+[data-theme="skeuo"] .dot.late {
+  background: linear-gradient(var(--sk-late-1) 0%, var(--sk-late-2) 49%, var(--sk-late-3) 50%, var(--sk-late-4) 100%); color: var(--accent-press);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 1px 2px rgba(0, 0, 0, .25); text-shadow: 0 1px 0 rgba(255, 255, 255, .6);
 }
 
 /* glossy black bottom bar */
 [data-theme="skeuo"] .bar {
-  background: linear-gradient(var(--sk-tab-1) 0%, var(--sk-tab-2) 50%, var(--sk-tab-3) 51%, var(--sk-flip-3) 100%);
+  background: linear-gradient(var(--sk-tab-1) 0%, var(--sk-tab-2) 50%, var(--sk-tab-3) 51%, var(--sk-flip-gap) 100%);
   border-top: 1px solid var(--sk-tab-edge);
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }

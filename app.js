@@ -42,6 +42,7 @@
     flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
     alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    pencil: '<path d="M21.17 6.81a2.83 2.83 0 0 0-4-4L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
   };
   // Each DBT module has its own icon and a soft color (used only to tell modules apart).
@@ -142,6 +143,8 @@
     return best;
   }
   function dayState(d) { var e = entries[d]; return !R.isFilled(e) ? '' : e.done ? 'done' : 'partial'; }
+  // A day finished on a later date than the day itself (catching up). Days finished before this was tracked count as on time.
+  function lateDone(d) { var e = entries[d]; return !!(e && e.done && e.doneOn && e.doneOn > d); }
   function validEmail(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
   function ago(ts) {
     var m = Math.round((Date.now() - ts) / 60000);
@@ -221,9 +224,39 @@
   // ---------------- routing ----------------
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
   window.addEventListener('hashchange', render);
+  document.addEventListener('touchstart', function () {}, { passive: true }); // lets iOS Safari show :active press states
   var returnTo = null; // where the Skills page's back button returns to
 
+  // Skeuomorphic theme: pages slide like an iOS 6 navigation controller. Forward pushes in from the right;
+  // going back to a page already in the trail (or to an earlier day) slides it back in from the left.
+  var trail = [], lastHash = null;
+  function navDirection(from, to) {
+    if (from === null || from === to) return null;
+    var a = from.split('/'), b = to.split('/');
+    if (a[1] === b[1] && a[0] === b[0] && a[3] === b[3] && a[2] !== b[2]) return (b[2] || '') < (a[2] || '') ? 'pop' : 'push'; // same page, other date
+    var i = trail.lastIndexOf(to);
+    if (i >= 0) { trail.length = i + 1; return 'pop'; }
+    trail.push(to); if (trail.length > 50) trail.shift();
+    return 'push';
+  }
   function render() {
+    var hash = location.hash || '#/';
+    if (hash === '#') hash = '#/';
+    if (lastHash === null) trail = [hash];
+    var dir = navDirection(lastHash, hash);
+    lastHash = hash;
+    var root = document.documentElement;
+    if (dir && root.dataset.theme === 'skeuo' && document.startViewTransition &&
+        !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      root.dataset.nav = dir;
+      var t = document.startViewTransition(function () {
+        draw();
+        var v = $app.querySelector('.view'); if (v) v.style.animation = 'none'; // the slide replaces the fade
+      });
+      t.finished.then(function () { delete root.dataset.nav; }, function () { delete root.dataset.nav; });
+    } else draw();
+  }
+  function draw() {
     var h = location.hash.replace(/^#\/?/, '').split('/');
     window.scrollTo(0, 0);
     renderSide(h[0] === 'skills' || h[0] === 'report' || h[0] === 'settings' ? h[0] : 'today');
@@ -293,7 +326,7 @@
       '<div class="stats">' +
       stat(s, 'day streak') +
       stat(Math.max(bestStreak(), s), 'best streak') +
-      stat(monthDays, month === t.slice(0, 7) ? 'this month' : MONTHS_FULL[+month.slice(5) - 1].slice(0, 3)) +
+      stat(monthDays, month === t.slice(0, 7) ? 'this month' : 'in ' + MONTHS_FULL[+month.slice(5) - 1].slice(0, 3)) +
       '</div>' + calendar(month, t) + '</div></div>';
 
     if (isIOSDevice && !isStandalone()) {
@@ -317,7 +350,11 @@
   }
   var homeMonth = null;
   var MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  function stat(n, label) { return '<div class="stat"><div class="stat-num">' + n + '</div><p class="caption">' + label + '</p></div>'; }
+  // Each digit gets its own span so the skeuomorphic theme can draw one flip card per digit, like a flip clock.
+  function stat(n, label) {
+    return '<div class="stat"><div class="stat-num">' + String(n).split('').map(function (c) { return '<span class="flip" data-d="' + c + '">' + c + '</span>'; }).join('') +
+      '</div><p class="caption">' + label + '</p></div>';
+  }
 
   // Month grid, Monday first (like the paper card). Consecutive days join into one band.
   function calendar(month, t) {
@@ -340,10 +377,10 @@
         if (col < 6 && day < dim && dayState(R.addDays(d, 1))) cls += ' run-r';
       }
       var future = d > t;
-      h += '<span class="' + cls + '"><button class="cal-day ' + st + (d === t ? ' is-today' : '') + '"' + (future ? ' disabled' : ' data-go="#/day/' + d + '/feel"') +
-        ' aria-label="' + esc(R.pretty(d)) + (st === 'done' ? ', done' : st ? ', started' : '') + '">' + day + '</button></span>';
+      h += '<span class="' + cls + '"><button class="cal-day ' + st + (lateDone(d) ? ' late' : '') + (d === t ? ' is-today' : '') + '"' + (future ? ' disabled' : ' data-go="#/day/' + d + '/feel"') +
+        ' aria-label="' + esc(R.pretty(d)) + (st === 'done' ? (lateDone(d) ? ', done later' : ', done') : st ? ', started' : '') + '">' + day + '</button></span>';
     }
-    h += '</div><div class="cal-legend"><span><i class="dot done"></i>Done</span><span><i class="dot partial"></i>Started</span><span class="caption">Tap a day to fill it in</span></div></div>';
+    h += '</div><div class="cal-legend"><span><i class="dot done"></i>Done</span><span><i class="dot partial"></i>Started</span><span><i class="dot late"></i>Done later</span><span class="caption">Tap a day to fill it in</span></div></div>';
     return h;
   }
 
@@ -424,7 +461,7 @@
             '<button class="' + (v.did === true ? 'on' : '') + '" data-action="set" data-kind="goals" data-id="' + esc(g.id) + '" data-sub="did" data-v="yes" aria-pressed="' + (v.did === true) + '">Yes</button>' +
             '</div></div></div>';
         });
-        html += '</div><div class="step-tools" style="margin-top:8px;justify-content:center"><button class="link" data-go="#/settings">Edit goals</button></div>';
+        html += '</div><div class="step-tools" style="margin-top:8px;justify-content:center"><button class="link" data-go="#/settings">' + icon('pencil') + 'Edit goals</button></div>';
       }
     }
 
@@ -834,6 +871,7 @@
       if (ta) e.notes = ta.value;
       flushTouch();
       if (!R.isFilled(e)) { toast('Nothing to save yet. Add at least one answer.'); return; } // a blank day is not a done day
+      if (!e.done) e.doneOn = today(); // remember when it was first finished, to show catch-up days differently
       e.done = true; touch(d);
       go('#/done/' + d);
     },
@@ -956,6 +994,9 @@
     if (el.dataset.cfg && (el.tagName === 'SELECT' || el.type === 'checkbox')) {
       config[el.dataset.cfg] = el.type === 'checkbox' ? el.checked : el.value;
       saveConfig(); renderSettings();
+    } else if (el.tagName === 'INPUT' && (el.dataset.goal !== undefined || el.dataset.cfg)) {
+      // Text boxes already saved on every keystroke; this fires once on leaving a changed box, to say so.
+      toast('Saved', 1500);
     }
   });
   document.addEventListener('input', function (ev) {
