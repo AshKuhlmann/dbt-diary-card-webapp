@@ -35,10 +35,9 @@ On a big screen you get a sidebar, two-column layouts, and keyboard shortcuts in
 
 1. In the app, go to **Settings → Copy setup code** (or copy all of [`apps-script/Code.gs`](apps-script/Code.gs)).
 2. Go to [script.google.com](https://script.google.com/home/projects/create) → **New project**. Delete the sample code and paste.
-3. Click **Save**. Choose `setup` in the function dropdown, then click **▶ Run** and allow access.
-   Google may warn that the app isn't verified. Click **Advanced → Go to (project)**. It's your own script.
-4. Click **Deploy → New deployment**. Click ⚙️ and choose **Web app**.
-   Set *Execute as* to **Me** and *Who has access* to **Anyone**. Click **Deploy** and copy the **Web app URL**.
+3. Click **Save**, then **Deploy → New deployment**. Click ⚙️ and choose **Web app**.
+   Set *Execute as* to **Me** and *Who has access* to **Anyone**. Click **Deploy**.
+4. Click **Authorize access** and allow it. Google may warn that the app isn't verified. Click **Advanced → Go to (project)**. It's your own script. Then copy the **Web app URL** (it ends in `/exec`).
 5. In the app's Settings, paste the URL and tap **Connect**. You'll get a test email.
 6. Fill in your therapist's email and session day. Then choose when to send: the night before (once that day's card is saved, 11 PM at the latest), or the morning of at 7 AM. Automatic emails only go out after you tap **This address is right** under your therapist's email.
 

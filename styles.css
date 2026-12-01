@@ -266,6 +266,18 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .topbar.scrolled .title-sm { opacity: 1; }
 .topbar .step-count { white-space: nowrap; font-size: 13px; color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; }
 
+/* Home: compact bar that slides down once the big header scrolls away (phones; wide screens have the sidebar) */
+.topbar.home-bar {
+  position: fixed; left: 0; right: 0; margin: 0;
+  transform: translateY(-100%); visibility: hidden;
+  transition: transform .25s var(--ease), visibility 0s .25s;
+}
+.topbar.home-bar.show { transform: none; visibility: visible; transition: transform .25s var(--ease); }
+.topbar.home-bar .streak-pill { justify-self: start; }
+.topbar.home-bar .icon-btn { justify-self: end; }
+#connect-error { margin-top: 12px; line-height: 1.45; }
+@media (min-width: 960px) { .topbar.home-bar { display: none; } }
+
 .progress { display: grid; gap: 4px; margin: 0 0 28px; }
 .progress span { height: 4px; border-radius: var(--r-pill); background: var(--fill); transition: background .25s; }
 .progress span.on { background: var(--accent); }
@@ -691,6 +703,7 @@ kbd {
 [data-theme="skeuo"] .side-link.on, [data-theme="skeuo"] .topbar .center { background: rgba(0, 0, 0, .28); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5); color: var(--sk-emboss); }
 [data-theme="skeuo"] .icon-btn.nav,
 [data-theme="skeuo"] .header .icon-btn,
+[data-theme="skeuo"] .home-bar .icon-btn,
 [data-theme="skeuo"] .streak-pill {
   background: linear-gradient(var(--sk-leather-hi), var(--sk-leather-3));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 1px 2px rgba(0, 0, 0, .45);
@@ -754,6 +767,7 @@ kbd {
 
 /* iOS 6 navigation: both pages slide the full width together; the leather bar and bottom toolbar stay put */
 [data-theme="skeuo"] .topbar, [data-theme="skeuo"] .header { view-transition-name: navbar; }
+[data-theme="skeuo"] .topbar.home-bar { view-transition-name: none; }
 [data-theme="skeuo"] .bar { view-transition-name: toolbar; }
 [data-theme="skeuo"] .progress { view-transition-name: progress; }
 [data-theme="skeuo"] #side { view-transition-name: side; }

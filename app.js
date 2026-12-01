@@ -86,7 +86,14 @@
       if (!m.getAttribute('data-default')) m.setAttribute('data-default', m.getAttribute('content'));
       m.setAttribute('content', skeuo ? 'rgb(154, 106, 63)' : m.getAttribute('data-default'));
     }
+    // The tab icon, the sidebar logo, and the icon iOS uses for "Add to Home Screen" follow the theme.
+    // (iOS keeps a Home Screen icon as it was when added, so switching means removing and re-adding the app.)
+    var fav = document.querySelector('link[rel="icon"]'), touch = document.querySelector('link[rel="apple-touch-icon"]');
+    if (fav) fav.setAttribute('href', brandIcon());
+    if (touch) touch.setAttribute('href', skeuo ? 'icons/apple-touch-icon-skeuo.png' : 'icons/apple-touch-icon.png');
+    var logo = document.querySelector('.brand img'); if (logo) logo.setAttribute('src', brandIcon());
   }
+  function brandIcon() { return config.skeuo ? 'icons/icon-skeuo.svg' : 'icons/icon.svg'; }
   function randomId() {
     var a = new Uint8Array(16); window.crypto.getRandomValues(a);
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
@@ -157,7 +164,7 @@
   function toast(msg, ms) {
     var t = document.getElementById('toast');
     t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, ms || 2800);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, ms || Math.max(2800, msg.length * 70)); // long messages stay readable
   }
   var DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   function hourLabel(h) { h = +h; return (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM'); }
@@ -176,17 +183,46 @@
     c.appUrl = location.href.split('#')[0];
     return c;
   }
+  // Talking to the Google helper. Every failure is turned into a plain-language message that says what to do.
+  var REDEPLOY = 'In Apps Script, choose Deploy → Manage deployments → the pencil icon → Version: New version → Deploy.';
+  var FRESH_CODE = 'Tap Copy setup code, paste it over everything in Apps Script, click Save, then ' + REDEPLOY.replace('In Apps Script, choose ', '');
+  var ACCESS = 'Google asked for a sign-in instead of letting the app in. In Apps Script, choose Deploy → Manage deployments → the pencil icon, set “Who has access” to Anyone (not “Anyone with a Google account”), and click Deploy.';
+  function helperError(msg, server) { var err = new Error(msg); err.server = !!server; return err; }
+  function explainServerError(m) {
+    m = String(m || '');
+    if (/linked to a different device/i.test(m)) return 'This Google helper is already connected to another device or browser. To use it here, download a backup there and restore it here (Settings → Backup), or deploy a fresh copy of the helper for this device.';
+    if (/authoriz|permission|required permissions/i.test(m)) return 'Google needs your permission again (this happens after the code changes). In Apps Script, choose setup in the toolbar, press Run, and allow access. Then try again.';
+    if (/too many times|quota|limit exceeded/i.test(m)) return 'Google’s daily limit for your account is used up (free accounts can send about 100 emails a day). It will work again tomorrow.';
+    if (/invalid email|invalid argument.*@/i.test(m)) return 'Google rejected an email address. Check your therapist’s email in Settings for typos.';
+    if (/unknown action|bad request|is not defined|not a function/i.test(m)) return 'Your Google helper is an older version than the app. ' + FRESH_CODE;
+    return m || 'The Google helper hit a problem it didn’t explain.';
+  }
   function api(action, extra) {
     var body = { action: action, secret: config.secret, config: publicConfig() };
     if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
+    if (!navigator.onLine) return Promise.reject(helperError('You’re offline. Your entries are safe on this device and will be sent once you’re back online.'));
     return fetch(config.scriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body),
       redirect: 'follow'
-    }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.ok) { var err = new Error(j.error || 'Something went wrong'); err.server = true; throw err; }
-      return j;
+    }).then(function (r) {
+      return r.text().then(function (text) {
+        if (r.status === 404) throw helperError('Google can’t find a helper at that address. The deployment may have been deleted or archived. In Apps Script, choose Deploy → Manage deployments and copy the Web app URL again.', true);
+        if (r.status === 401 || r.status === 403) throw helperError(ACCESS, true);
+        if (r.status >= 500) throw helperError('Google’s servers had a problem (error ' + r.status + '). This is usually brief, so try again in a few minutes.', true);
+        var j;
+        try { j = JSON.parse(text); } catch (e) {
+          if (/doPost/.test(text)) throw helperError('The helper was deployed without its code. ' + FRESH_CODE, true);
+          if (/accounts\.google|sign in|ServiceLogin/i.test(text)) throw helperError(ACCESS, true);
+          throw helperError('Google answered, but not with what the app expected. Check that you copied the Web app URL (ending in /exec) and that the latest setup code is deployed. ' + REDEPLOY, true);
+        }
+        if (!j.ok) throw helperError(explainServerError(j.error), true);
+        return j;
+      });
+    }, function () {
+      // The browser blocks the reply when Google sends a sign-in page instead of the helper's answer.
+      throw helperError('The app couldn’t reach your Google helper. Usually this means “Who has access” isn’t set to Anyone: in Apps Script, choose Deploy → Manage deployments → the pencil icon, set Who has access to Anyone, and click Deploy. If it already is, check your internet connection.', true);
     });
   }
   // How the last sync went, so a broken connection is never silent.
@@ -209,7 +245,7 @@
       syncState = { ok: Date.now(), lastSent: j.lastSent || '', sendError: j.sendError || '' };
       store('dc.sync', syncState);
     }, function (err) {
-      syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), msg: err.server ? err.message : '' };
+      syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), msg: err.server ? err.message : '' }; // offline is not a problem worth flagging
       store('dc.sync', syncState);
       throw err;
     });
@@ -219,6 +255,12 @@
   window.addEventListener('scroll', function () {
     var bar = document.querySelector('.topbar');
     if (bar) bar.classList.toggle('scrolled', window.scrollY > 8);
+    var mini = document.querySelector('.home-bar'), head = document.querySelector('.header');
+    if (mini && head) {
+      var show = head.getBoundingClientRect().bottom < mini.offsetHeight;
+      mini.classList.toggle('show', show);
+      mini.setAttribute('aria-hidden', show ? 'false' : 'true');
+    }
   }, { passive: true });
 
   // ---------------- routing ----------------
@@ -272,7 +314,7 @@
     var el = document.getElementById('side');
     if (!el) return;
     var s = streak();
-    el.innerHTML = '<div class="brand"><img src="icons/icon.svg" alt="" width="28" height="28"><span>Diary Card</span></div>' +
+    el.innerHTML = '<div class="brand"><img src="' + brandIcon() + '" alt="" width="28" height="28"><span>Diary Card</span></div>' +
       [['today', '#/', 'home', 'Today'], ['skills', '#/skills', 'book', 'Skills'], ['report', '#/report', 'doc', 'Weekly card'], ['settings', '#/settings', 'settings', 'Settings']]
         .map(function (l) {
           return '<button class="side-link' + (active === l[0] ? ' on' : '') + '" data-go="' + l[1] + '"' + (active === l[0] ? ' aria-current="page"' : '') + '>' + icon(l[2]) + '<span>' + l[3] + '</span></button>';
@@ -302,6 +344,12 @@
       '<p class="caption">' + esc(R.pretty(t)) + '</p></div>' +
       '<div class="header-actions">' + (s ? '<span class="streak-pill" aria-label="' + s + ' day streak">' + icon('flame') + s + '</span>' : '') +
       '<button class="icon-btn" data-go="#/settings" aria-label="Settings">' + icon('settings') + '</button></div></div>';
+
+    // A compact bar that slides in once the big header has scrolled away, so the top stays put like on other pages.
+    html += '<div class="topbar home-bar" aria-hidden="true">' +
+      (s ? '<span class="streak-pill">' + icon('flame') + s + '</span>' : '<span></span>') +
+      '<span class="title-sm">' + hi + '</span>' +
+      '<button class="icon-btn" data-go="#/settings" tabindex="-1">' + icon('settings') + '</button></div>';
 
     var problem = syncProblem();
     if (problem) html += '<button class="card notice" data-go="#/settings">' + icon('alert') + '<span class="body-2">' + esc(problem) + '</span></button>';
@@ -811,12 +859,13 @@
         '<ol class="steps">' +
         '<li>Copy the setup code below.</li>' +
         '<li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>, start a <b>New project</b>, replace everything with the code, and <b>Save</b>.</li>' +
-        '<li>Choose <code>setup</code> in the toolbar and press <b>Run</b>. Allow access. If Google warns you, choose <b>Advanced</b>, then <b>Go to project</b> — it’s your own script.</li>' +
-        '<li>Choose <b>Deploy → New deployment → Web app</b>. Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>, then <b>Deploy</b>.</li>' +
+        '<li>Choose <b>Deploy → New deployment</b>, click the gear, pick <b>Web app</b>. Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>, then <b>Deploy</b>.</li>' +
+        '<li>Click <b>Authorize access</b> and allow it. If Google warns the app isn’t verified, choose <b>Advanced</b>, then <b>Go to project</b>. It’s your own script.</li>' +
         '<li>Copy the <b>Web app URL</b>, paste it below, and tap <b>Connect</b>. You’ll get a test email.</li></ol>' +
         '<button class="btn secondary sm" data-action="copy-code">' + icon('copy') + 'Copy setup code</button>' +
         '<div class="divider"></div>' +
         field('Web app URL', '<input type="url" id="script-url" placeholder="https://script.google.com/macros/s/…" autocapitalize="off">') +
+        '<p class="caption warn" id="connect-error" role="alert" hidden></p>' +
         '<div style="margin-top:12px"><button class="btn sm" data-action="connect">Connect</button></div>';
     }
     html += '</div>';
@@ -824,7 +873,7 @@
     // Appearance
     html += '<p class="section-label">Appearance</p><div class="card pad">' +
       toggle('Skeuomorphic look', 'skeuo', !!c.skeuo) +
-      '<p class="caption" style="margin-top:12px">A leather-bound diary: stitched leather, lined paper, glossy buttons and a flip-clock streak.</p></div>';
+      '<p class="caption" style="margin-top:12px">A leather-bound diary: stitched leather, lined paper, glossy buttons and a flip-clock streak. It has its own app icon too, but iPhone only picks it up when the app is added to the Home Screen again. Removing the app erases what’s saved in it, so tap <b>Download a backup</b> first and restore it after re-adding.</p></div>';
 
     // Backup
     html += '<p class="section-label">Backup</p><div class="card list">' +
@@ -1018,10 +1067,19 @@
     }
   }
 
+  function connectError(msg) {
+    var el = document.getElementById('connect-error');
+    if (el) { el.textContent = msg; el.hidden = !msg; }
+  }
   function connect() {
     var url = (document.getElementById('script-url').value || '').trim();
-    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) { toast('That doesn’t look like an Apps Script URL'); return; }
+    var bad = !url ? 'Paste the Web app URL first. You get it after Deploy → New deployment.' :
+      !/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url) ? 'That isn’t an Apps Script address. It should start with https://script.google.com/macros/s/' :
+      /\/home\/|\/edit|\/d\//.test(url) ? 'That’s the address of the code editor, not the Web app. In Apps Script, choose Deploy → Manage deployments and copy the Web app URL (it ends in /exec).' :
+      /\/dev\/?$/.test(url) ? 'That’s the test address (ending in /dev), which only works while you’re signed in. Use the Web app URL ending in /exec from Deploy → Manage deployments.' : '';
+    if (bad) return connectError(bad);
     config.scriptUrl = url;
+    connectError('');
     toast('Connecting…');
     api('test', { entries: entries }).then(function (j) {
       dirty = {}; store(KEY_DIRTY, dirty);
@@ -1029,7 +1087,8 @@
       toast('Connected. Test sent to ' + j.sentTo);
     }).catch(function (err) {
       config.scriptUrl = '';
-      toast('Couldn’t connect: ' + err.message);
+      toast('Couldn’t connect');
+      connectError(err.message);
     });
   }
 

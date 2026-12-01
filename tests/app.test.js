@@ -426,6 +426,30 @@ Deno.test({ ...T, name: 'therapist email: checked as you type, and must be confi
   assertStringIncludes(bad.location.hash, 'settings');
 });
 
+Deno.test({ ...T, name: 'auto-email setup: mistakes get a message that says how to fix them' }, async () => {
+  const tryUrl = (url, fetchImpl) => {
+    const app = bootApp({ hash: '#/settings', fetchImpl });
+    app.$('#script-url').value = url;
+    app.click('[data-action="connect"]');
+    return app;
+  };
+  const err = (app) => app.$('#connect-error').textContent;
+  assertStringIncludes(err(tryUrl('https://script.google.com/home/projects/abc/edit')), 'code editor');
+  assertStringIncludes(err(tryUrl('https://script.google.com/macros/s/abc/dev')), '/exec');
+
+  const blocked = tryUrl('https://script.google.com/macros/s/abc/exec', () => new TypeError('Load failed'));
+  await until(() => err(blocked));
+  assertStringIncludes(err(blocked), 'Who has access');
+
+  const gone = tryUrl('https://script.google.com/macros/s/abc/exec', () => ({ status: 404 }));
+  await until(() => err(gone));
+  assertStringIncludes(err(gone), 'Manage deployments');
+
+  const old = tryUrl('https://script.google.com/macros/s/abc/exec', () => ({ ok: false, error: 'Unknown action' }));
+  await until(() => err(old));
+  assertStringIncludes(err(old), 'older version');
+});
+
 Deno.test({ ...T, name: 'sync problems are shown, not swallowed' }, async () => {
   const cfg = { scriptUrl: 'https://script.google.com/macros/s/abc/exec', secret: 's', goals: [] };
   const app = bootApp({ config: cfg, entries: { [today]: { skills: [3] } }, storage: { 'dc.dirty': JSON.stringify({ [today]: 1 }) },
@@ -433,7 +457,7 @@ Deno.test({ ...T, name: 'sync problems are shown, not swallowed' }, async () => 
   assert(!app.$('.notice'));
   await until(() => app.storage.has('dc.sync'), 4000);
   app.go('#/settings').go('#/');
-  assertStringIncludes(app.$('.notice').textContent, 'linked to a different device');
+  assertStringIncludes(app.$('.notice').textContent, 'already connected to another device');
   app.go('#/settings');
   assertStringIncludes(app.text(), 'isn’t reaching Google');
 

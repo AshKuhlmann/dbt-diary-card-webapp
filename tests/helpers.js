@@ -92,7 +92,9 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
     if (!opts || !opts.body) return Promise.resolve({ text: () => Promise.resolve(read(url)) }); // plain file download
     calls.fetch.push({ url, body: JSON.parse(opts.body) });
     const res = fetchImpl ? fetchImpl(JSON.parse(opts.body)) : { ok: true, sentTo: 'me@example.com' };
-    return Promise.resolve({ json: () => Promise.resolve(res) });
+    if (res instanceof Error) return Promise.reject(res); // e.g. the browser blocking a sign-in page
+    if (res && res.status) return Promise.resolve({ status: res.status, text: () => Promise.resolve(res.body || '') });
+    return Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify(res)) });
   };
   const confirm = confirmImpl || (() => true);
 
