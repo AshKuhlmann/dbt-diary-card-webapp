@@ -82,7 +82,10 @@ Deno.test({ ...T, name: 'progress: streaks, best streak, joined calendar runs, m
   const app = bootApp({ entries });
   const [streak, best] = app.$$('.stat-num').map((n) => +n.textContent);
   assertEquals([streak, best], [4, 5]);
-  assert(app.$$('.cal-cell.run-l, .cal-cell.run-r').length > 0, 'consecutive days join into a band');
+  // At the very start of a month the run sits in the previous month, so look there too.
+  const countRuns = () => app.$$('.cal-cell.run-l, .cal-cell.run-r').length;
+  if (!countRuns()) app.click('[data-action="month"][aria-label="Previous month"]');
+  assert(countRuns() > 0, 'consecutive days join into a band');
 
   const fresh = {};
   for (const off of [-2, -1]) fresh[localDate(off)] = { done: true };
