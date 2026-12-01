@@ -81,7 +81,8 @@ function doPost(e) {
 
     if (req.action === 'sync') {
       prune_(cfg.tz);
-      return json_({ ok: true });
+      // Tell the app how the automatic email is doing, so a problem never stays hidden.
+      return json_({ ok: true, lastSent: p.getProperty('lastSent') || '', sendError: p.getProperty('sendError') || '' });
     }
     if (req.action === 'test') {
       var me = Session.getEffectiveUser().getEmail();
@@ -131,26 +132,31 @@ function sendReport_(cfg, start, end, to, isTest) {
   var body = DiaryReport.buildHTML(entries, cfg, start, end);
   var subject = (isTest ? '[TEST] ' : '') + (cfg.name ? cfg.name + '’s' : 'My') + ' DBT diary card — ' +
     DiaryReport.prettyShort(start) + ' to ' + DiaryReport.prettyShort(end);
+  // The PDF is a convenience. If Google can't make it, the card still goes out in the email itself.
+  var pdf = null;
+  try {
+    pdf = Utilities.newBlob('<html><body style="margin:24px;">' + body + '</body></html>', 'text/html', 'diary.html')
+      .getAs('application/pdf').setName('Diary card ' + start + ' to ' + end + '.pdf');
+  } catch (err) { pdf = null; }
   var greeting = isTest
-    ? '<p style="font-family:sans-serif;color:#6b6a76;">This is a test. It’s exactly what your therapist will receive.</p>'
-    : '<p style="font-family:sans-serif;color:#6b6a76;">Hi' + (cfg.therapistName ? ' ' + escHtml_(cfg.therapistName) : '') +
-      ', here’s my diary card for this week (PDF attached too). See you soon!' + (cfg.name ? '<br>— ' + escHtml_(cfg.name) : '') + '</p>';
+    ? '<p style="font-family:sans-serif;color:#6b665c;">This is a test. It’s exactly what your therapist will receive.</p>'
+    : '<p style="font-family:sans-serif;color:#6b665c;">Hi' + (cfg.therapistName ? ' ' + escHtml_(cfg.therapistName) : '') +
+      ', here’s my diary card for this week' + (pdf ? ' (PDF attached too)' : '') + '. See you soon!' + (cfg.name ? '<br>— ' + escHtml_(cfg.name) : '') + '</p>';
   var html = greeting + body;
-  var pdf = Utilities.newBlob('<html><body style="margin:24px;">' + body + '</body></html>', 'text/html', 'diary.html')
-    .getAs('application/pdf').setName('Diary card ' + start + ' to ' + end + '.pdf');
   var msg = {
     to: to,
     subject: subject,
     htmlBody: html,
     body: DiaryReport.buildText(entries, cfg, start, end),
-    attachments: [pdf],
     name: cfg.name ? cfg.name + ' (diary card)' : 'DBT diary card'
   };
+  if (pdf) msg.attachments = [pdf];
   var me = Session.getEffectiveUser().getEmail();
   if (!isTest && cfg.ccMe !== false && me && me !== to) msg.bcc = me;
   MailApp.sendEmail(msg);
 }
 
+function validEmail_(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
 function escHtml_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 // ---------------- the hourly timer ----------------
@@ -161,16 +167,24 @@ function hourly() {
   var today = today_(tz), hour = hour_(tz), p = props_();
   var dow = DiaryReport.weekday(today);
 
-  // 1) Auto-send to therapist
-  if (cfg.autoSend && cfg.therapistEmail && cfg.sessionDay !== undefined && cfg.sessionDay !== null && cfg.sessionDay !== '') {
-    var sessionDay = +cfg.sessionDay;
-    var sendHour = cfg.sendWhen === 'morn' ? 7 : 20;
-    var sendDow = cfg.sendWhen === 'morn' ? sessionDay : (sessionDay + 6) % 7;
-    if (dow === sendDow && hour >= sendHour && p.getProperty('lastSent') !== today) {
-      var sessionDate = cfg.sendWhen === 'morn' ? today : DiaryReport.addDays(today, 1);
+  // 1) Auto-send to therapist — only to an address you confirmed in the app.
+  if (cfg.autoSend && validEmail_(cfg.therapistEmail) && cfg.emailConfirmed === cfg.therapistEmail &&
+      cfg.sessionDay !== undefined && cfg.sessionDay !== null && cfg.sessionDay !== '') {
+    var sessionDay = +cfg.sessionDay, morn = cfg.sendWhen === 'morn';
+    var sendDow = morn ? sessionDay : (sessionDay + 6) % 7;
+    // The night before, today is the last day on the card: wait until it is saved (11 PM at the latest).
+    var todayEntry = getEntries_()[today];
+    var ready = morn ? hour >= 7 : hour >= 20 && (hour >= 23 || !!(todayEntry && todayEntry.done && DiaryReport.isFilled(todayEntry)));
+    if (dow === sendDow && ready && p.getProperty('lastSent') !== today) {
+      var sessionDate = morn ? today : DiaryReport.addDays(today, 1);
       var start = DiaryReport.addDays(sessionDate, -7), end = DiaryReport.addDays(sessionDate, -1);
-      sendReport_(cfg, start, end, cfg.therapistEmail, false);
-      p.setProperty('lastSent', today);
+      try {
+        sendReport_(cfg, start, end, cfg.therapistEmail, false);
+        p.setProperty('lastSent', today);
+        p.deleteProperty('sendError');
+      } catch (err) { // tried again next hour; the app shows this message
+        p.setProperty('sendError', today + ': ' + String(err && err.message || err).slice(0, 200));
+      }
     }
   }
 
@@ -191,11 +205,11 @@ function hourly() {
     var e = getEntries_()[today];
     if (!DiaryReport.isFilled(e)) {
       var me = Session.getEffectiveUser().getEmail();
-      var link = cfg.appUrl ? '<p><a href="' + cfg.appUrl + '" style="display:inline-block;background:#7c6cf0;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600;">Fill out today’s card</a></p>' : '';
+      var link = cfg.appUrl ? '<p><a href="' + cfg.appUrl + '" style="display:inline-block;background:#2f6b4f;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600;">Fill out today’s card</a></p>' : '';
       MailApp.sendEmail({
         to: me,
         subject: '2-minute check-in: today’s diary card',
-        htmlBody: '<div style="font-family:sans-serif;color:#2b2840;"><p>Hey' + (cfg.name ? ' ' + escHtml_(cfg.name) : '') +
+        htmlBody: '<div style="font-family:sans-serif;color:#23261f;"><p>Hey' + (cfg.name ? ' ' + escHtml_(cfg.name) : '') +
           ' — gentle reminder to fill out today’s diary card. It only takes a couple of minutes.</p>' + link + '</div>',
         name: 'DBT diary card'
       });

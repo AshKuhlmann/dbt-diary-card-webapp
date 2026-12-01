@@ -40,7 +40,7 @@ On a big screen you get a sidebar, two-column layouts, and keyboard shortcuts in
 4. Click **Deploy → New deployment**. Click ⚙️ and choose **Web app**.
    Set *Execute as* to **Me** and *Who has access* to **Anyone**. Click **Deploy** and copy the **Web app URL**.
 5. In the app's Settings, paste the URL and tap **Connect**. You'll get a test email.
-6. Fill in your therapist's email and session day. Then choose when to send: the night before at 8 PM, or the morning of at 7 AM.
+6. Fill in your therapist's email and session day. Then choose when to send: the night before (once that day's card is saved, 11 PM at the latest), or the morning of at 7 AM. Automatic emails only go out after you tap **This address is right** under your therapist's email.
 
 The script checks once an hour and sends the card for the 7 days before your session. It also BCCs you a copy (you can turn this off).
 

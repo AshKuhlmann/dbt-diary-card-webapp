@@ -13,7 +13,7 @@
   'use strict';
   var R = DiaryReport;
   // Shown once after you tap "Update". Change this line with each release.
-  var WHATS_NEW = 'New look, an optional skeuomorphic theme in Settings, and a weekly card that matches the paper one.';
+  var WHATS_NEW = 'Automatic emails now wait for your last day’s card and only go to an address you’ve confirmed.';
   var $app = document.getElementById('app');
 
   // ---------------- icons (one consistent line set) ----------------
@@ -40,6 +40,7 @@
     heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
     scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
     flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
   };
@@ -59,10 +60,15 @@
     sessionDay: '', sendWhen: 'eve', autoSend: true, ccMe: true, remindHour: '',
     goals: [], pushOn: false, pushHours: [12, 18, 21], scriptUrl: '', secret: ''
   };
-  if (!config.goals) config.goals = [];
-  if (!config.pushHours) config.pushHours = [12, 18, 21];
-  delete config.trackers; delete config.welcomed; // from an earlier version
-  if (!config.secret) config.secret = randomId();
+  // Fill in anything a saved or restored config is missing (older versions, hand-edited backups).
+  function normalizeConfig(c) {
+    if (!Array.isArray(c.goals)) c.goals = [];
+    if (!Array.isArray(c.pushHours)) c.pushHours = [12, 18, 21];
+    delete c.trackers; delete c.welcomed; // from an earlier version
+    if (!c.secret) c.secret = randomId();
+    return c;
+  }
+  normalizeConfig(config);
   store(KEY_C, config);
   applyTheme();
   var dirty = load(KEY_DIRTY, {});
@@ -135,7 +141,15 @@
     });
     return best;
   }
-  function dayState(d) { var e = entries[d]; return e && e.done ? 'done' : R.isFilled(e) ? 'partial' : ''; }
+  function dayState(d) { var e = entries[d]; return !R.isFilled(e) ? '' : e.done ? 'done' : 'partial'; }
+  function validEmail(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
+  function ago(ts) {
+    var m = Math.round((Date.now() - ts) / 60000);
+    if (m < 2) return 'just now';
+    if (m < 60) return m + ' minutes ago';
+    if (m < 60 * 36) return Math.round(m / 60) + ' hours ago';
+    return Math.round(m / 1440) + ' days ago';
+  }
   var toastTimer;
   function toast(msg, ms) {
     var t = document.getElementById('toast');
@@ -168,17 +182,33 @@
       body: JSON.stringify(body),
       redirect: 'follow'
     }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.ok) throw new Error(j.error || 'Something went wrong');
+      if (!j.ok) { var err = new Error(j.error || 'Something went wrong'); err.server = true; throw err; }
       return j;
     });
+  }
+  // How the last sync went, so a broken connection is never silent.
+  var syncState = load('dc.sync', {});
+  function syncProblem() {
+    if (!config.scriptUrl) return '';
+    var f = syncState.fail;
+    if (f && f.msg) return 'Your card isn’t reaching Google: ' + f.msg;
+    if (f && Date.now() - f.since > 12 * 3600e3) return 'Your card hasn’t reached Google since ' + ago(f.since).replace(' ago', '') + ' ago. Check your connection, then open Settings.';
+    if (syncState.sendError) return 'The automatic email didn’t send (' + syncState.sendError + '). It will try again.';
+    return '';
   }
   function sync() {
     if (!config.scriptUrl || !navigator.onLine) return Promise.resolve();
     var sent = Object.keys(dirty), out = {};
     sent.forEach(function (d) { if (entries[d]) out[d] = entries[d]; });
-    return api('sync', { entries: out }).then(function () {
+    return api('sync', { entries: out }).then(function (j) {
       sent.forEach(function (d) { delete dirty[d]; });
       store(KEY_DIRTY, dirty);
+      syncState = { ok: Date.now(), lastSent: j.lastSent || '', sendError: j.sendError || '' };
+      store('dc.sync', syncState);
+    }, function (err) {
+      syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), msg: err.server ? err.message : '' };
+      store('dc.sync', syncState);
+      throw err;
     });
   }
   window.addEventListener('online', scheduleSync);
@@ -239,6 +269,9 @@
       '<p class="caption">' + esc(R.pretty(t)) + '</p></div>' +
       '<div class="header-actions">' + (s ? '<span class="streak-pill" aria-label="' + s + ' day streak">' + icon('flame') + s + '</span>' : '') +
       '<button class="icon-btn" data-go="#/settings" aria-label="Settings">' + icon('settings') + '</button></div></div>';
+
+    var problem = syncProblem();
+    if (problem) html += '<button class="card notice" data-go="#/settings">' + icon('alert') + '<span class="body-2">' + esc(problem) + '</span></button>';
 
     html += '<div class="home-grid"><div class="home-today"><p class="section-label">Today</p><div class="card pad today">';
     if (done) {
@@ -322,12 +355,14 @@
 
   function sendTimeLabel() {
     var sd = +config.sessionDay;
-    return config.sendWhen === 'morn' ? DAYS_FULL[sd] + ' at 7:00 AM' : DAYS_FULL[(sd + 6) % 7] + ' at 8:00 PM';
+    return config.sendWhen === 'morn' ? DAYS_FULL[sd] + ' at 7:00 AM' : DAYS_FULL[(sd + 6) % 7] + ' evening, once that day’s card is saved';
   }
   function autoSummary() {
     if (!config.scriptUrl) return 'Off';
     if (!config.autoSend) return 'Connected · automatic sending is off';
     if (!config.therapistEmail || !has(config.sessionDay)) return 'Connected · add your therapist and session day';
+    if (!validEmail(config.therapistEmail)) return 'Connected · check your therapist’s email';
+    if (config.emailConfirmed !== config.therapistEmail) return 'Connected · confirm your therapist’s email';
     return 'Sends every ' + sendTimeLabel();
   }
 
@@ -441,16 +476,28 @@
     return '<div class="topbar"><button class="icon-btn nav" data-go="#/" aria-label="Back">' + icon('left') + '</button><span class="title-sm">' + title + '</span><span></span></div>';
   }
   function head(title, sub) { return '<div class="step-head"><h1 class="title">' + title + '</h1><p class="body-2">' + sub + '</p></div>'; }
-  var touchTimer;
-  function touchSoon(d) { clearTimeout(touchTimer); touchTimer = setTimeout(function () { touch(d); }, 500); }
+  // Notes save shortly after you stop typing, and at once if the app is closed or hidden.
+  var touchTimer, touchDay = null;
+  function touchSoon(d) { clearTimeout(touchTimer); touchDay = d; touchTimer = setTimeout(flushTouch, 500); }
+  function flushTouch() { clearTimeout(touchTimer); if (touchDay) { var d = touchDay; touchDay = null; touch(d); } }
+  window.addEventListener('pagehide', flushTouch);
 
-  // Re-render the current step without the fade/scroll jump.
-  function refreshStep() {
+  // Re-render in place: no fade, no scroll jump.
+  function keepScroll(fn) {
     var y = window.scrollY;
-    renderStep($app.dataset.day, $app.dataset.step);
+    fn();
     var v = $app.querySelector('.view'); if (v) v.style.animation = 'none';
     window.scrollTo(0, y);
   }
+  function toggleSkill(d, n) {
+    var e = entry(d), i = e.skills.indexOf(n);
+    if (i >= 0) e.skills.splice(i, 1); else e.skills.push(n);
+    e.skills.sort(function (x, y) { return x - y; });
+    touch(d);
+  }
+
+  function refreshStep() { keepScroll(function () { renderStep($app.dataset.day, $app.dataset.step); }); }
+  function refreshSettings() { keepScroll(renderSettings); }
 
   function addGoalInline() {
     var el = document.getElementById('new-goal'), label = el && el.value.trim();
@@ -549,7 +596,9 @@
   }
 
   function emailReport(start, end) {
-    if (config.scriptUrl && config.therapistEmail) {
+    if (!config.therapistEmail) { toast('Add your therapist’s email first'); return go('#/settings'); }
+    if (!validEmail(config.therapistEmail)) { toast('Your therapist’s email doesn’t look complete'); return go('#/settings'); }
+    if (config.scriptUrl) {
       if (!confirm('Send this week’s card to ' + config.therapistEmail + '?')) return;
       toast('Sending…');
       var wk = {}; R.range(start, end).forEach(function (d) { if (entries[d]) wk[d] = entries[d]; });
@@ -557,7 +606,6 @@
         .catch(function (err) { toast('Couldn’t send: ' + err.message); });
       return;
     }
-    if (!config.therapistEmail) { toast('Add your therapist’s email first'); return go('#/settings'); }
     var subject = (config.name ? config.name + '’s' : 'My') + ' diary card, ' + R.prettyRange(start, end);
     var body = R.buildText(entries, config, start, end);
     location.href = 'mailto:' + encodeURIComponent(config.therapistEmail) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
@@ -665,6 +713,23 @@
     }).join('') + '</select>';
   }
 
+  // Shown under the therapist's email: automatic emails only go to an address you have confirmed.
+  function emailCheck() {
+    var addr = config.therapistEmail;
+    if (!addr) return '';
+    if (!validEmail(addr)) return '<p class="caption warn">That doesn’t look like a complete email address yet.</p>';
+    if (config.emailConfirmed === addr) return '<p class="caption email-ok">' + icon('check') + 'Address confirmed</p>';
+    return '<p class="caption">Your card will be emailed to <b>' + esc(addr) + '</b>. Automatic sending waits until you confirm it.</p>' +
+      '<button class="btn secondary sm" data-action="confirm-email">This address is right</button>';
+  }
+  function syncStatus() {
+    var problem = syncProblem(), h = '';
+    if (problem) h += '<p class="caption warn" style="margin-top:12px">' + esc(problem) + '</p>';
+    else if (syncState.ok) h += '<p class="caption" style="margin-top:12px">Last synced ' + ago(syncState.ok) + '.' +
+      (syncState.lastSent ? ' Last sent to your therapist ' + esc(R.pretty(syncState.lastSent)) + '.' : '') + '</p>';
+    return h;
+  }
+
   function renderSettings() {
     prefetchCode();
     var c = config, connected = !!c.scriptUrl, html = '';
@@ -687,19 +752,20 @@
       field('Your first name', '<input type="text" data-cfg="name" value="' + esc(c.name) + '" autocomplete="given-name" placeholder="Shown on your card">') +
       field('Therapist’s name', '<input type="text" data-cfg="therapistName" value="' + esc(c.therapistName) + '" placeholder="e.g. Dr. Lee">') +
       field('Therapist’s email', '<input type="email" data-cfg="therapistEmail" value="' + esc(c.therapistEmail) + '" autocomplete="off" autocapitalize="off" placeholder="name@example.com">') +
+      '<div id="email-check">' + emailCheck() + '</div>' +
       field('Session day', select('sessionDay', c.sessionDay, [['', 'Choose a day']].concat(DAYS_FULL.map(function (n, i) { return [i, n]; })))) +
       '</div>';
 
     // Auto-email
     html += '<p class="section-label">Auto-email</p><div class="card pad">' +
-      '<p class="status ' + (connected ? 'on' : '') + '">' + (connected ? 'Connected to your Google account' : 'Not set up') + '</p>';
+      '<p class="status ' + (connected && !(syncState.fail && syncState.fail.msg) ? 'on' : '') + '">' + (connected ? 'Connected to your Google account' : 'Not set up') + '</p>' + (connected ? syncStatus() : '');
     if (connected) {
       html += '<div class="divider"></div>' +
         toggle('Send my card before each session', 'autoSend', c.autoSend) +
-        field('When', select('sendWhen', c.sendWhen, [['eve', 'The night before, 8:00 PM'], ['morn', 'The morning of, 7:00 AM']])) +
+        field('When', select('sendWhen', c.sendWhen, [['eve', 'The night before'], ['morn', 'The morning of']])) +
         toggle('Send me a copy', 'ccMe', c.ccMe !== false) +
         field('Daily reminder if I haven’t filled it out', select('remindHour', c.remindHour, [['', 'Off']].concat([18, 19, 20, 21, 22].map(function (h) { return [h, hourLabel(h)]; })))) +
-        '<p class="caption" style="margin-top:16px">' + esc(autoSummary()) + '.</p>' +
+        '<p class="caption" style="margin-top:16px">' + esc(autoSummary()) + (c.sendWhen !== 'morn' ? ' (11 PM at the latest)' : '') + '.</p>' +
         '<div class="divider"></div>' +
         '<button class="btn secondary sm" data-action="test">' + icon('mail') + 'Send a test to myself</button>' +
         '<details style="margin-top:12px"><summary>Connection</summary>' + field('Google Apps Script URL', '<input type="url" data-cfg="scriptUrl" value="' + esc(c.scriptUrl) + '">') + '</details>';
@@ -736,18 +802,10 @@
   }
 
   // ---------------- events ----------------
-  document.addEventListener('click', function (ev) {
-    var el = ev.target.closest('[data-go],[data-action]');
-    if (!el || el.disabled) return;
-    if (el.dataset.go) {
-      if (el.dataset.go.indexOf('#/skills') === 0) returnTo = location.hash || '#/';
-      go(el.dataset.go); return;
-    }
-    var a = el.dataset.action, d = $app.dataset.day, step = $app.dataset.step, e;
-
-    if (a === 'set') {
-      e = entry(d);
-      var v = el.dataset.v, val = v === 'yes' ? true : v === 'no' ? false : +v;
+  // What each button does. `d` and `step` are the day and check-in step on screen.
+  var ACTIONS = {
+    'set': function (el, d) {
+      var e = entry(d), v = el.dataset.v, val = v === 'yes' ? true : v === 'no' ? false : +v;
       if (el.dataset.kind === 'goals') {
         var g = goalEntry(e, el.dataset.id), k = el.dataset.sub;
         g[k] = g[k] === val ? null : val;
@@ -755,101 +813,99 @@
         e.emotions[el.dataset.id] = e.emotions[el.dataset.id] === val ? null : val;
       }
       touch(d); refreshStep();
-    } else if (a === 'zero') {
-      e = entry(d);
+    },
+    'zero': function (el, d) {
+      var e = entry(d);
       R.EMOTIONS.forEach(function (em) { if (!has(e.emotions[em.id])) e.emotions[em.id] = 0; });
       touch(d); refreshStep();
-    } else if (a === 'skill') {
-      e = entry(d);
-      var n = +el.dataset.n, i = e.skills.indexOf(n);
-      if (i >= 0) e.skills.splice(i, 1); else e.skills.push(n);
-      e.skills.sort(function (x, y) { return x - y; });
-      touch(d); refreshStep();
-    } else if (a === 'rating') {
-      e = entry(d); var r = +el.dataset.v;
+    },
+    'skill': function (el, d) { toggleSkill(d, +el.dataset.n); refreshStep(); },
+    'ref-skill': function (el, d) { toggleSkill(d, +el.dataset.n); keepScroll(function () { renderSkills(d); }); },
+    'rating': function (el, d) {
+      var e = entry(d), r = +el.dataset.v;
       e.skillsRating = e.skillsRating === r ? null : r;
       touch(d); refreshStep();
-    } else if (a === 'add-goal-inline') {
-      addGoalInline();
-    } else if (a === 'next' || a === 'prev') {
-      var idx = STEPS.indexOf(step) + (a === 'next' ? 1 : -1);
-      go('#/day/' + d + '/' + STEPS[Math.max(0, Math.min(STEPS.length - 1, idx))]);
-    } else if (a === 'finish') {
-      e = entry(d);
-      var ta = document.getElementById('notes'); if (ta) e.notes = ta.value;
+    },
+    'add-goal-inline': function () { addGoalInline(); },
+    'next': function (el, d, step) { go('#/day/' + d + '/' + STEPS[Math.min(STEPS.length - 1, STEPS.indexOf(step) + 1)]); },
+    'prev': function (el, d, step) { go('#/day/' + d + '/' + STEPS[Math.max(0, STEPS.indexOf(step) - 1)]); },
+    'finish': function (el, d) {
+      var e = entry(d), ta = document.getElementById('notes');
+      if (ta) e.notes = ta.value;
+      flushTouch();
+      if (!R.isFilled(e)) { toast('Nothing to save yet. Add at least one answer.'); return; } // a blank day is not a done day
       e.done = true; touch(d);
       go('#/done/' + d);
-    } else if (a === 'ref-skill') {
-      e = entry(d);
-      var sn = +el.dataset.n, si = e.skills.indexOf(sn);
-      if (si >= 0) e.skills.splice(si, 1); else e.skills.push(sn);
-      e.skills.sort(function (x, y) { return x - y; });
-      touch(d);
-      var y0 = window.scrollY; renderSkills(d);
-      var v0 = $app.querySelector('.view'); if (v0) v0.style.animation = 'none';
-      window.scrollTo(0, y0);
-    } else if (a === 'jump') {
+    },
+    'jump': function (el) {
       var sec = document.getElementById('m-' + el.dataset.m);
       if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else if (a === 'skills-day') {
-      var sd2 = R.addDays(d, +el.dataset.n);
-      if (sd2 <= today()) location.replace('#/skills/' + sd2);
-    } else if (a === 'back') {
-      go(returnTo || '#/');
-    } else if (a === 'month') {
-      homeMonth = el.dataset.m; renderHome();
-      var v1 = $app.querySelector('.view'); if (v1) v1.style.animation = 'none';
-    } else if (a === 'shift-day') {
+    },
+    'skills-day': function (el, d) {
+      var nd = R.addDays(d, +el.dataset.n);
+      if (nd <= today()) location.replace('#/skills/' + nd);
+    },
+    'shift-day': function (el, d, step) {
       var nd = R.addDays(d, +el.dataset.n);
       if (nd <= today()) go('#/day/' + nd + '/' + step);
-    } else if (a === 'email') {
-      emailReport(el.dataset.start, el.dataset.end);
-    } else if (a === 'print') {
-      printReport(el.dataset.start, el.dataset.end);
-    } else if (a === 'share') {
-      shareReport(el.dataset.start, el.dataset.end);
-    } else if (a === 'add-goal') {
+    },
+    'back': function () { go(returnTo || '#/'); },
+    'month': function (el) { homeMonth = el.dataset.m; keepScroll(renderHome); },
+    'email': function (el) { emailReport(el.dataset.start, el.dataset.end); },
+    'print': function (el) { printReport(el.dataset.start, el.dataset.end); },
+    'share': function (el) { shareReport(el.dataset.start, el.dataset.end); },
+    'add-goal': function () {
       config.goals.push({ id: 'g' + Date.now().toString(36), label: '' });
       saveConfig(); renderSettings();
       var inputs = document.querySelectorAll('[data-goal]'); inputs[inputs.length - 1].focus();
-    } else if (a === 'del-goal') {
-      var gl = config.goals[+el.dataset.i];
-      if (!gl.label || confirm('Remove “' + gl.label + '”? Past entries keep their data.')) { config.goals.splice(+el.dataset.i, 1); saveConfig(); renderSettings(); }
-    } else if (a === 'push-toggle') {
-      if (config.pushOn) disablePush(); else enablePush();
-    } else if (a === 'push-hour') {
-      var hr = +el.dataset.h, hi = config.pushHours.indexOf(hr);
-      if (hi >= 0) config.pushHours.splice(hi, 1); else config.pushHours.push(hr);
+    },
+    'del-goal': function (el) {
+      var i = +el.dataset.i, gl = config.goals[i];
+      if (!gl.label || confirm('Remove “' + gl.label + '”? Past entries keep their data.')) { config.goals.splice(i, 1); saveConfig(); renderSettings(); }
+    },
+    'confirm-email': function () { config.emailConfirmed = config.therapistEmail; saveConfig(); refreshSettings(); toast('Address confirmed'); },
+    'push-toggle': function () { if (config.pushOn) disablePush(); else enablePush(); },
+    'push-hour': function (el) {
+      var hr = +el.dataset.h, i = config.pushHours.indexOf(hr);
+      if (i >= 0) config.pushHours.splice(i, 1); else config.pushHours.push(hr);
       config.pushHours.sort(function (x, y) { return x - y; });
-      saveConfig();
-      var y2 = window.scrollY; renderSettings();
-      var v2 = $app.querySelector('.view'); if (v2) v2.style.animation = 'none';
-      window.scrollTo(0, y2);
-    } else if (a === 'push-test') {
+      saveConfig(); refreshSettings();
+    },
+    'push-test': function () {
       toast('Sending…');
       api('push-test', { endpoint: load('dc.pushEndpoint', null) }).then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(function (err) { toast(err.message); });
-    } else if (a === 'apply-update') {
-      applyUpdate();
-    } else if (a === 'copy-code') {
-      copyCode();
-    } else if (a === 'connect') {
-      connect();
-    } else if (a === 'test') {
+    },
+    'apply-update': function () { applyUpdate(); },
+    'copy-code': function () { copyCode(); },
+    'connect': function () { connect(); },
+    'test': function () {
       toast('Sending test…');
-      var recent = {}; Object.keys(entries).forEach(function (k2) { if (k2 >= R.addDays(today(), -14)) recent[k2] = entries[k2]; });
+      var recent = {}, from = R.addDays(today(), -14);
+      Object.keys(entries).forEach(function (k) { if (k >= from) recent[k] = entries[k]; });
       api('test', { entries: recent }).then(function (j) { toast('Test sent to ' + j.sentTo); }).catch(function (err) { toast(err.message); });
-    } else if (a === 'export') {
+    },
+    'export': function () {
       var blob = new Blob([JSON.stringify({ app: 'dbt-diary-card', version: 2, exported: new Date().toISOString(), config: config, entries: entries }, null, 2)], { type: 'application/json' });
       var url = URL.createObjectURL(blob), link = document.createElement('a');
       link.href = url; link.download = 'diary-card-backup-' + today() + '.json';
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-    } else if (a === 'import') {
-      document.getElementById('import-file').click();
-    } else if (a === 'pull') {
+    },
+    'import': function () { document.getElementById('import-file').click(); },
+    'pull': function () {
       if (!confirm('Merge your Google backup into this device?')) return;
       api('pull').then(function (j) { mergeEntries(j.entries || {}); toast('Restored'); }).catch(function (err) { toast(err.message); });
     }
+  };
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('[data-go],[data-action]');
+    if (!el || el.disabled) return;
+    if (el.dataset.go) {
+      if (el.dataset.go.indexOf('#/skills') === 0) returnTo = location.hash || '#/';
+      return go(el.dataset.go);
+    }
+    var act = ACTIONS[el.dataset.action];
+    if (act) act(el, $app.dataset.day, $app.dataset.step);
   });
 
   // Keyboard shortcuts (handy on a Mac): → / Return next, ← back, Esc close.
@@ -886,7 +942,9 @@
           if (!data.entries) throw new Error();
           mergeEntries(data.entries);
           if (data.config && confirm('Also restore your settings?')) {
-            var sec = config.secret; config = data.config; config.secret = config.secret || sec; config.goals = config.goals || []; saveConfig();
+            var sec = config.secret; config = data.config; config.secret = config.secret || sec; normalizeConfig(config);
+            if (!load('dc.pushEndpoint', null)) config.pushOn = false; // reminders are set up per device
+            saveConfig();
           }
           Object.keys(entries).forEach(function (d) { dirty[d] = 1; }); store(KEY_DIRTY, dirty); scheduleSync();
           toast('Backup restored'); renderSettings();
@@ -903,7 +961,11 @@
   document.addEventListener('input', function (ev) {
     var el = ev.target;
     if (el.dataset.goal !== undefined) { config.goals[+el.dataset.goal].label = el.value; saveConfig(); }
-    else if (el.dataset.cfg && el.tagName === 'INPUT' && el.type !== 'checkbox') { config[el.dataset.cfg] = el.value.trim(); saveConfig(); }
+    else if (el.dataset.cfg && el.tagName === 'INPUT' && el.type !== 'checkbox') {
+      config[el.dataset.cfg] = el.value.trim(); saveConfig();
+      var chk = el.dataset.cfg === 'therapistEmail' && document.getElementById('email-check');
+      if (chk) chk.innerHTML = emailCheck();
+    }
   });
 
   function copyCode() {
@@ -970,6 +1032,7 @@
   }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') { if (!location.hash || location.hash === '#/') renderHome(); scheduleSync(); }
+    else flushTouch();
   });
   render();
   if (Object.keys(dirty).length) scheduleSync();

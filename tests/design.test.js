@@ -60,7 +60,7 @@ Deno.test('every icon used exists, and every icon defined is used', () => {
 
 Deno.test('every button action has a handler', () => {
   const actions = new Set([...app.matchAll(/data-action="([\w-]+)"/g)].map((m) => m[1]));
-  for (const a of actions) assert(app.includes(`a === '${a}'`), `data-action="${a}" has no handler`);
+  for (const a of actions) assert(app.includes(`    '${a}': function (`), `data-action="${a}" has no handler`);
 });
 
 Deno.test('every CSS class used in the markup is styled (catches typos)', () => {

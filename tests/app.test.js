@@ -88,7 +88,8 @@ Deno.test({ ...T, name: 'progress: streaks, best streak, joined calendar runs, m
   assert(countRuns() > 0, 'consecutive days join into a band');
 
   const fresh = {};
-  for (const off of [-2, -1]) fresh[localDate(off)] = { done: true };
+  for (const off of [-2, -1]) fresh[localDate(off)] = { done: true, emotions: { joy: 2 } };
+  fresh[today] = { emotions: { joy: 2 } };
   const app2 = bootApp({ entries: fresh, hash: '#/day/' + today + '/notes' });
   app2.clickText('Save');
   assertStringIncludes(app2.text(), 'Three days in a row');
@@ -105,11 +106,12 @@ Deno.test({ ...T, name: 'calendar month navigation stops at the current month' }
 });
 
 Deno.test({ ...T, name: 'catch-up only mentions days after you started' }, () => {
-  const newUser = bootApp({ hash: '#/day/' + today + '/notes' });
+  const started = { [today]: { emotions: { joy: 2 } } };
+  const newUser = bootApp({ entries: started, hash: '#/day/' + today + '/notes' });
   newUser.clickText('Save');
   assert(!newUser.text().includes('Catch up?'), 'no nagging on day one');
 
-  const app = bootApp({ entries: { [localDate(-3)]: { done: true } }, hash: '#/day/' + today + '/notes' });
+  const app = bootApp({ entries: { ...started, [localDate(-3)]: { done: true, skills: [3] } }, hash: '#/day/' + today + '/notes' });
   app.clickText('Save');
   assertStringIncludes(app.text(), 'Catch up?');
   app.click(app.$$('.card .btn.secondary').find((b) => b.textContent.startsWith('Fill in')));
@@ -360,6 +362,79 @@ Deno.test({ ...T, name: 'appearance: default look unless the skeuomorphic theme 
 
 Deno.test({ ...T, name: 'home shows a streak badge once there is a streak' }, () => {
   assert(!bootApp().$('.streak-pill'));
-  const app = bootApp({ entries: { [localDate(-1)]: { done: true }, [today]: { done: true } } });
+  const app = bootApp({ entries: { [localDate(-1)]: { done: true, skills: [3] }, [today]: { done: true, skills: [3] } } });
   assertStringIncludes(app.$('.streak-pill').textContent, '2');
+});
+
+Deno.test({ ...T, name: 'saving a blank day does not count it as done' }, () => {
+  const app = bootApp({ hash: '#/day/' + today + '/notes' });
+  app.clickText('Save');
+  assertStringIncludes(app.$('#toast').textContent, 'Nothing to save yet');
+  assertStringIncludes(app.location.hash, '/notes', 'stays on the check-in');
+  assert(!(app.entries()[today] || {}).done);
+  app.go('#/');
+  assert(!app.$('.cal-day.done'), 'calendar does not colour it in');
+
+  app.go('#/day/' + today + '/notes').type('#notes', 'Rough day.');
+  app.clickText('Save');
+  assertEquals(app.entries()[today].done, true);
+});
+
+Deno.test({ ...T, name: 'notes are saved at once when the app is closed mid-typing' }, () => {
+  const app = bootApp({ hash: '#/day/' + today + '/notes' });
+  app.type('#notes', 'Called a friend');
+  assertEquals((app.entries()[today] || {}).notes, undefined, 'normally saved a moment after typing stops');
+  app.emit('pagehide');
+  assertEquals(app.entries()[today].notes, 'Called a friend');
+});
+
+Deno.test({ ...T, name: 'therapist email: checked as you type, and must be confirmed' }, () => {
+  const app = bootApp({ hash: '#/settings' });
+  const email = '[data-cfg="therapistEmail"]';
+  assertEquals(app.$('#email-check').textContent, '');
+  app.type(email, 'lee@exam');
+  assertStringIncludes(app.$('#email-check').textContent, 'complete email address');
+  assert(!app.$('[data-action="confirm-email"]'));
+
+  app.type(email, 'lee@example.com');
+  assertStringIncludes(app.$('#email-check').textContent, 'lee@example.com');
+  app.click('[data-action="confirm-email"]');
+  assertEquals(app.config().emailConfirmed, 'lee@example.com');
+  assertStringIncludes(app.$('#email-check').textContent, 'Address confirmed');
+
+  app.type(email, 'lea@example.com');
+  assert(app.$('[data-action="confirm-email"]'), 'a changed address needs confirming again');
+
+  const bad = bootApp({ config: { therapistEmail: 'lee@exam', goals: [] }, hash: '#/report' });
+  bad.clickText('Send to therapist');
+  assertEquals(bad.location.lastHref, null, 'never opens Mail with an incomplete address');
+  assertStringIncludes(bad.location.hash, 'settings');
+});
+
+Deno.test({ ...T, name: 'sync problems are shown, not swallowed' }, async () => {
+  const cfg = { scriptUrl: 'https://script.google.com/macros/s/abc/exec', secret: 's', goals: [] };
+  const app = bootApp({ config: cfg, entries: { [today]: { skills: [3] } }, storage: { 'dc.dirty': JSON.stringify({ [today]: 1 }) },
+    fetchImpl: () => ({ ok: false, error: 'This helper is linked to a different device.' }) });
+  assert(!app.$('.notice'));
+  await until(() => app.storage.has('dc.sync'), 4000);
+  app.go('#/settings').go('#/');
+  assertStringIncludes(app.$('.notice').textContent, 'linked to a different device');
+  app.go('#/settings');
+  assertStringIncludes(app.text(), 'isn’t reaching Google');
+
+  const ok = bootApp({ config: cfg, storage: { 'dc.sync': JSON.stringify({ ok: Date.now(), lastSent: '2026-11-29', sendError: '' }) }, hash: '#/settings' });
+  assertStringIncludes(ok.text(), 'Last synced just now');
+  assertStringIncludes(ok.text(), 'Last sent to your therapist');
+  ok.go('#/');
+  assert(!ok.$('.notice'));
+
+  const failed = bootApp({ config: cfg, storage: { 'dc.sync': JSON.stringify({ ok: Date.now(), sendError: '2026-11-29: quota' }) } });
+  assertStringIncludes(failed.$('.notice').textContent, 'automatic email didn’t send');
+});
+
+Deno.test({ ...T, name: 'settings saved by an older version get their missing pieces filled in' }, () => {
+  const app = bootApp({ config: { goals: null, secret: 's' }, hash: '#/settings' });
+  assertEquals(app.config().goals, []);
+  assertEquals(app.config().pushHours, [12, 18, 21]);
+  assertStringIncludes(app.text(), 'Reminders');
 });

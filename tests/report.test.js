@@ -42,7 +42,7 @@ Deno.test('isFilled: any answer counts, an empty shell does not', () => {
   assertEquals(R.isFilled({ goals: { g1: { did: false } } }), true);
   assertEquals(R.isFilled({ skills: [4] }), true);
   assertEquals(R.isFilled({ notes: '  hi ' }), true);
-  assertEquals(R.isFilled({ done: true }), true);
+  assertEquals(R.isFilled({ done: true }), false); // saving a blank day does not count
 });
 
 Deno.test('summary: frequency, peaks, goal stats, top skills', () => {

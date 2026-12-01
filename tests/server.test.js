@@ -2,7 +2,7 @@
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
 import { bootServer } from './helpers.js';
 
-const config = { name: 'Ash', therapistName: 'Dr. Lee', therapistEmail: 'lee@example.com', sessionDay: '1', sendWhen: 'eve', autoSend: true, ccMe: true, remindHour: '', goals: [{ id: 'g1', label: 'Smoking' }], tz: 'UTC' };
+const config = { name: 'Ash', therapistName: 'Dr. Lee', therapistEmail: 'lee@example.com', emailConfirmed: 'lee@example.com', sessionDay: '1', sendWhen: 'eve', autoSend: true, ccMe: true, remindHour: '', goals: [{ id: 'g1', label: 'Smoking' }], tz: 'UTC' };
 const entry = { emotions: { anxiety: 3 }, goals: { g1: { urge: 2, did: false } }, skills: [3], done: true };
 
 Deno.test('first device to connect owns the helper; others are refused', () => {
@@ -49,8 +49,8 @@ Deno.test('send now without a therapist email explains what to do', () => {
   assertStringIncludes(r.error, 'therapist');
 });
 
-Deno.test('auto-send: night before the session at 8 PM, exactly once', () => {
-  // Session Monday → send Sunday 8 PM. 2026-11-29 is a Sunday.
+Deno.test('auto-send: night before the session from 8 PM, exactly once', () => {
+  // Session Monday → send Sunday evening. 2026-11-29 is a Sunday.
   const s = bootServer({ date: '2026-11-29', hour: 19 });
   s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-29': entry } });
   s.hourly();
@@ -58,6 +58,62 @@ Deno.test('auto-send: night before the session at 8 PM, exactly once', () => {
   s.clock.hour = 20; s.hourly(); s.clock.hour = 21; s.hourly();
   assertEquals(s.sent.length, 1, 'sends once');
   assertStringIncludes(s.sent[0].subject, 'Nov 23 to Nov 29');
+});
+
+Deno.test('auto-send: waits for that day’s card, but never past 11 PM', () => {
+  const s = bootServer({ date: '2026-11-29', hour: 20 });
+  s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-28': entry } });
+  s.hourly(); s.clock.hour = 21; s.hourly();
+  assertEquals(s.sent.length, 0, 'the last day is not saved yet');
+  s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-29': { ...entry, done: false } } });
+  s.hourly();
+  assertEquals(s.sent.length, 0, 'started is not saved');
+  s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-29': entry } });
+  s.clock.hour = 22; s.hourly();
+  assertEquals(s.sent.length, 1, 'goes out the hour after the card is saved');
+
+  const late = bootServer({ date: '2026-11-29', hour: 22 });
+  late.post({ action: 'sync', secret: 'A', config });
+  late.hourly();
+  assertEquals(late.sent.length, 0);
+  late.clock.hour = 23; late.hourly();
+  assertEquals(late.sent.length, 1, 'sends at 11 PM even if the day was never filled in');
+});
+
+Deno.test('auto-send: only to an address that is complete and confirmed', () => {
+  for (const bad of [{ emailConfirmed: '' }, { emailConfirmed: 'old@example.com' }, { therapistEmail: 'lee@example', emailConfirmed: 'lee@example' }]) {
+    const s = bootServer({ date: '2026-11-29', hour: 23 });
+    s.post({ action: 'sync', secret: 'A', config: { ...config, ...bad } });
+    s.hourly();
+    assertEquals(s.sent.length, 0, JSON.stringify(bad));
+  }
+});
+
+Deno.test('if the PDF cannot be made, the card is still emailed', () => {
+  const s = bootServer();
+  s.setPdfFails(true);
+  const r = s.post({ action: 'send', secret: 'A', config, start: '2026-11-22', end: '2026-11-28', entries: { '2026-11-28': entry } });
+  assertEquals(r.ok, true);
+  assertEquals(s.sent.length, 1);
+  assertEquals(s.sent[0].attachments, undefined);
+  assert(!s.sent[0].htmlBody.includes('PDF attached'));
+  assertStringIncludes(s.sent[0].htmlBody, 'Diary Card');
+});
+
+Deno.test('a failed auto-send is reported to the app, retried, and does not stop the hourly run', () => {
+  const s = bootServer({ date: '2026-11-29', hour: 21 });
+  s.post({ action: 'sync', secret: 'A', config: { ...config, remindHour: '20' }, entries: { '2026-11-29': entry } });
+  s.setMailError('Service invoked too many times');
+  s.hourly(); // must not throw
+  const status = s.post({ action: 'sync', secret: 'A', config });
+  assertStringIncludes(status.sendError, 'too many times');
+  assertEquals(status.lastSent, '');
+
+  s.setMailError(null);
+  s.clock.hour = 22; s.hourly();
+  assertEquals(s.sent.length, 1, 'retried the next hour');
+  const after = s.post({ action: 'sync', secret: 'A', config });
+  assertEquals([after.sendError, after.lastSent], ['', '2026-11-29']);
 });
 
 Deno.test('auto-send: morning-of option, and respects the off switch', () => {

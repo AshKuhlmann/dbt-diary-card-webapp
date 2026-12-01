@@ -127,6 +127,7 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
       return app;
     },
     go(h) { location.hash = h; return app; },
+    emit(type) { events.dispatchEvent(new Event(type)); return app; }, // a window event, e.g. 'pagehide'
     storage: store,
     entries: () => JSON.parse(store.get('dc.entries') || '{}'),
     config: () => JSON.parse(store.get('dc.config') || '{}'),
@@ -137,7 +138,7 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
 /** Load apps-script/Code.gs with fake Google services. `clock` controls the "current" date/hour. */
 export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
   const props = new Map(), sent = [], triggers = [], fetched = [];
-  let pushCode = 201;
+  let pushCode = 201, pdfFails = false, mailError = null;
   const signed = (bytes) => [...bytes].map((b) => (b > 127 ? b - 256 : b)); // Apps Script returns signed bytes
   const unsigned = (bytes) => Uint8Array.from(bytes, (b) => b & 255);
   const P = {
@@ -155,11 +156,11 @@ export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
       deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
       newTrigger: (fn) => ({ timeBased: () => ({ everyHours: () => ({ create: () => { const t = { getHandlerFunction: () => fn }; triggers.push(t); return t; } }) }) }),
     },
-    MailApp: { sendEmail: (m) => sent.push(m) },
+    MailApp: { sendEmail: (m) => { if (mailError) throw new Error(mailError); sent.push(m); } },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }), getScriptTimeZone: () => 'UTC' },
     Utilities: {
       formatDate: (_d, _tz, f) => (f === 'yyyy-MM-dd' ? clock.date : f === 'H' ? String(clock.hour) : ''),
-      newBlob: (data) => ({ getBytes: () => signed(new TextEncoder().encode(String(data))), getAs: () => ({ setName() { return this; } }) }),
+      newBlob: (data) => ({ getBytes: () => signed(new TextEncoder().encode(String(data))), getAs: () => { if (pdfFails) throw new Error('Conversion failed'); return { setName() { return this; } }; } }),
       DigestAlgorithm: { SHA_256: 'sha256' },
       MacAlgorithm: { HMAC_SHA_256: 'sha256' },
       computeDigest: (_alg, bytes) => signed(createHash('sha256').update(unsigned(bytes)).digest()),
@@ -174,5 +175,5 @@ export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
   const names = Object.keys(fakes);
   const api = new Function(...names, read('apps-script/Code.gs') + '\nreturn { doPost, doGet, hourly, setup, P256 };')(...names.map((n) => fakes[n]));
   const post = (body) => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) } }).text);
-  return { ...api, post, props, sent, triggers, clock, fetched, setPushCode: (c) => { pushCode = c; } };
+  return { ...api, post, props, sent, triggers, clock, fetched, setPushCode: (c) => { pushCode = c; }, setPdfFails: (v) => { pdfFails = v; }, setMailError: (v) => { mailError = v; } };
 }

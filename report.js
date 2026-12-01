@@ -121,7 +121,6 @@ var DiaryReport = (function () {
 
   function isFilled(e) {
     if (!e) return false;
-    if (e.done) return true;
     var k;
     for (k in (e.emotions || {})) if (has(e.emotions[k])) return true;
     for (k in (e.goals || {})) if (has(e.goals[k].urge) || has(e.goals[k].did)) return true;
