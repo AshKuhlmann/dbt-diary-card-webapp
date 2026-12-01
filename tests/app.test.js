@@ -202,14 +202,29 @@ Deno.test({ ...T, name: 'auto-email: connect sends a test, then sends with your 
   assertEquals(app.calls.fetch.length, 0, 'rejects non-Google URLs');
 
   app.type('#script-url', 'https://script.google.com/macros/s/abc/exec').clickText('Connect');
+  await until(() => app.calls.fetch.length >= 2);
   await new Promise((r) => setTimeout(r, 0));
-  const req = app.calls.fetch[0];
+  assertEquals(app.calls.fetch[0].body.action, 'pull', 'first brings back anything already backed up');
+  assertEquals(app.calls.fetch[0].body.config, undefined, 'a restore never overwrites the backed-up settings');
+  const req = app.calls.fetch[1];
   assertEquals(req.body.action, 'test');
   assert(req.body.secret && req.body.secret.length === 32);
   assertEquals(req.body.config.scriptUrl, undefined, 'never sends the URL or secret inside config');
   assertEquals(req.body.config.secret, undefined);
   assertEquals(app.config().scriptUrl, 'https://script.google.com/macros/s/abc/exec');
   assertStringIncludes(app.text(), 'Connected to your Google account');
+});
+
+Deno.test({ ...T, name: 'reconnecting after re-adding the app brings back entries and missing settings' }, async () => {
+  const past = localDate(-2);
+  const app = bootApp({ hash: '#/settings', fetchImpl: (b) => b.action === 'pull'
+    ? { ok: true, entries: { [past]: { done: true, emotions: { joy: 4 }, updated: 5 } }, config: { therapistEmail: 'dr@example.com', goals: [{ id: 'g1', label: 'Walk' }], tz: 'X' } }
+    : { ok: true, sentTo: 'me@example.com' } });
+  app.type('#script-url', 'https://script.google.com/macros/s/abc/exec').clickText('Connect');
+  await until(() => app.config().scriptUrl);
+  assertEquals(app.entries()[past].emotions.joy, 4);
+  assertEquals(app.config().therapistEmail, 'dr@example.com');
+  assertEquals(app.config().goals.map((g) => g.label), ['Walk']);
 });
 
 Deno.test({ ...T, name: 'user text is always escaped in the UI' }, () => {
@@ -457,7 +472,7 @@ Deno.test({ ...T, name: 'sync problems are shown, not swallowed' }, async () => 
   assert(!app.$('.notice'));
   await until(() => app.storage.has('dc.sync'), 4000);
   app.go('#/settings').go('#/');
-  assertStringIncludes(app.$('.notice').textContent, 'already connected to another device');
+  assertStringIncludes(app.$('.notice').textContent, 'resetConnection');
   app.go('#/settings');
   assertStringIncludes(app.text(), 'isn’t reaching Google');
 

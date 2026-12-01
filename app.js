@@ -91,6 +91,7 @@
     var fav = document.querySelector('link[rel="icon"]'), touch = document.querySelector('link[rel="apple-touch-icon"]');
     if (fav) fav.setAttribute('href', brandIcon());
     if (touch) touch.setAttribute('href', skeuo ? 'icons/apple-touch-icon-skeuo.png' : 'icons/apple-touch-icon.png');
+    var man = document.querySelector('link[rel="manifest"]'); if (man) man.setAttribute('href', skeuo ? 'manifest-skeuo.webmanifest' : 'manifest.webmanifest');
     var logo = document.querySelector('.brand img'); if (logo) logo.setAttribute('src', brandIcon());
   }
   function brandIcon() { return config.skeuo ? 'icons/icon-skeuo.svg' : 'icons/icon.svg'; }
@@ -190,7 +191,7 @@
   function helperError(msg, server) { var err = new Error(msg); err.server = !!server; return err; }
   function explainServerError(m) {
     m = String(m || '');
-    if (/linked to a different device/i.test(m)) return 'This Google helper is already connected to another device or browser. To use it here, download a backup there and restore it here (Settings → Backup), or deploy a fresh copy of the helper for this device.';
+    if (/linked to a different device/i.test(m)) return 'This Google helper is still linked to an earlier copy of the app (removing the app from the Home Screen, or using another browser, makes a new copy). To link it here: in Apps Script, choose resetConnection in the toolbar and press Run. If it isn’t in the list, tap Copy setup code, paste it over the old code and click Save first. Then tap Connect again. Your backed-up entries come back automatically.';
     if (/authoriz|permission|required permissions/i.test(m)) return 'Google needs your permission again (this happens after the code changes). In Apps Script, choose setup in the toolbar, press Run, and allow access. Then try again.';
     if (/too many times|quota|limit exceeded/i.test(m)) return 'Google’s daily limit for your account is used up (free accounts can send about 100 emails a day). It will work again tomorrow.';
     if (/invalid email|invalid argument.*@/i.test(m)) return 'Google rejected an email address. Check your therapist’s email in Settings for typos.';
@@ -198,7 +199,8 @@
     return m || 'The Google helper hit a problem it didn’t explain.';
   }
   function api(action, extra) {
-    var body = { action: action, secret: config.secret, config: publicConfig() };
+    var body = { action: action, secret: config.secret };
+    if (action !== 'pull') body.config = publicConfig(); // a restore must not overwrite the backed-up settings first
     if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
     if (!navigator.onLine) return Promise.reject(helperError('You’re offline. Your entries are safe on this device and will be sent once you’re back online.'));
     return fetch(config.scriptUrl, {
@@ -873,7 +875,7 @@
     // Appearance
     html += '<p class="section-label">Appearance</p><div class="card pad">' +
       toggle('Skeuomorphic look', 'skeuo', !!c.skeuo) +
-      '<p class="caption" style="margin-top:12px">A leather-bound diary: stitched leather, lined paper, glossy buttons and a flip-clock streak. It has its own app icon too, but iPhone only picks it up when the app is added to the Home Screen again. Removing the app erases what’s saved in it, so tap <b>Download a backup</b> first and restore it after re-adding.</p></div>';
+      '<p class="caption" style="margin-top:12px">A leather-bound diary: stitched leather, lined paper, glossy buttons and a flip-clock streak. It has its own app icon too. iPhone only picks up an icon when the app is added to the Home Screen, and Safari keeps its own settings, so: open the app in Safari, turn this on there, then Share → Add to Home Screen. Removing the old one erases what’s saved in it, so tap <b>Download a backup</b> first (or have auto-email connected, which restores your days when you connect).</p></div>';
 
     // Backup
     html += '<p class="section-label">Backup</p><div class="card list">' +
@@ -1081,10 +1083,25 @@
     config.scriptUrl = url;
     connectError('');
     toast('Connecting…');
-    api('test', { entries: entries }).then(function (j) {
+    // Bring back anything the helper already has (entries, and settings this device is missing, e.g. after
+    // re-adding the app to the Home Screen), then send a test email.
+    var restored = 0;
+    api('pull').then(function (j) {
+      var before = Object.keys(entries).length;
+      mergeEntries(j.entries || {});
+      restored = Object.keys(entries).length - before;
+      var sc = j.config || {};
+      Object.keys(sc).forEach(function (k) {
+        if (k === 'tz' || k === 'appUrl' || k === 'pushOn') return;
+        var mine = config[k];
+        if (mine === undefined || mine === null || mine === '' || (Array.isArray(mine) && !mine.length)) config[k] = sc[k];
+      });
+      normalizeConfig(config);
+      return api('test', { entries: entries });
+    }).then(function (j) {
       dirty = {}; store(KEY_DIRTY, dirty);
       saveConfig(false); renderSettings();
-      toast('Connected. Test sent to ' + j.sentTo);
+      toast('Connected. Test sent to ' + j.sentTo + (restored ? '. Brought back ' + restored + ' day' + (restored === 1 ? '' : 's') + ' from your Google backup.' : ''));
     }).catch(function (err) {
       config.scriptUrl = '';
       toast('Couldn’t connect');

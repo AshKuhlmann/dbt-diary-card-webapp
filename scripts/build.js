@@ -27,9 +27,11 @@ export function buildCodeGs() {
 export async function cacheVersion() {
   const sw = read('sw.js');
   const files = [...sw.match(/var FILES = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((f) => f !== './');
-  const parts = [sw.replace(/var CACHE = '[^']*';/, '')];
-  for (const f of files) parts.push(f, ...new Uint8Array(Deno.readFileSync(new URL(f, root))));
-  const bytes = new TextEncoder().encode(parts.join('|'));
+  const enc = new TextEncoder();
+  const chunks = [enc.encode(sw.replace(/var CACHE = '[^']*';/, ''))];
+  for (const f of files) chunks.push(enc.encode('|' + f + '|'), Deno.readFileSync(new URL(f, root))); // raw bytes: images can be large
+  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  chunks.reduce((at, c) => (bytes.set(c, at), at + c.length), 0);
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return [...hash.slice(0, 5)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }

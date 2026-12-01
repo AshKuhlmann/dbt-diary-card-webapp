@@ -54,6 +54,13 @@ function prune_(tz) {
 function today_(tz) { return Utilities.formatDate(new Date(), tz || Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
 function hour_(tz) { return +Utilities.formatDate(new Date(), tz || Session.getScriptTimeZone(), 'H'); }
 
+function resetConnection() {
+  // Run this from the editor (▶ Run) if the app says this helper is linked to a different device,
+  // e.g. after removing the app from the Home Screen. Your backed-up entries are kept.
+  props_().deleteProperty('secret');
+  Logger.log('Done. Now tap Connect in the app. Your backed-up entries will come back.');
+}
+
 function ensureTrigger_() {
   var ok = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'hourly'; });
   if (!ok) ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
@@ -71,7 +78,7 @@ function doPost(e) {
   var p = props_();
   var secret = p.getProperty('secret');
   if (!secret && req.secret) { p.setProperty('secret', req.secret); secret = req.secret; } // first device to connect owns it
-  if (!req.secret || req.secret !== secret) return json_({ ok: false, error: 'This helper is linked to a different device. Re-deploy a fresh copy, or restore your backup on the original device.' });
+  if (!req.secret || req.secret !== secret) return json_({ ok: false, error: 'This helper is linked to a different device. In Apps Script, choose resetConnection and press Run, then tap Connect again.' });
 
   try {
     if (req.config) p.setProperty('config', JSON.stringify(req.config));

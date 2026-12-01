@@ -16,6 +16,19 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // Pick the icon set before iOS reads it for "Add to Home Screen". Opening the app with ?look=skeuo turns the
+    // skeuomorphic look on (handy in Safari, which keeps its own settings separate from the Home Screen app).
+    try {
+      var c = JSON.parse(localStorage.getItem('dc.config') || '{}');
+      if (/[?&]look=skeuo\b/.test(location.search)) { c.skeuo = true; localStorage.setItem('dc.config', JSON.stringify(c)); }
+      if (c.skeuo) {
+        document.querySelector('link[rel="manifest"]').href = 'manifest-skeuo.webmanifest';
+        document.querySelector('link[rel="icon"]').href = 'icons/icon-skeuo.svg';
+        document.querySelector('link[rel="apple-touch-icon"]').href = 'icons/apple-touch-icon-skeuo.png';
+      }
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <nav id="side" aria-label="Main"></nav>
