@@ -20,14 +20,24 @@
 
 var KEEP_DAYS = 200; // older entries are removed from this backup
 
-function setup() {
-  // Run this once from the editor (▶ Run) to grant permission and create the hourly timer.
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'hourly') ScriptApp.deleteTrigger(t);
-  });
-  ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
-  Logger.log('All set! Your email: ' + Session.getEffectiveUser().getEmail() +
-    '\nNext: Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone).');
+var MAX_ENTRY_BYTES = 9000;       // Apps Script stores at most 9 KB per value
+var CLAIM_MINUTES = 15;           // after resetConnection, how long a new device has to connect
+
+// ---------------- run from the editor ----------------
+function authorize() {
+  // Run this (▶ Run) if Google says the helper needs permission. It asks for access and starts the hourly timer.
+  ensureTrigger_();
+  Logger.log('All set. Permission granted for ' + Session.getEffectiveUser().getEmail() + '.');
+}
+
+function resetConnection() {
+  // Run this (▶ Run) if the app says this helper is linked to a different device, e.g. after removing the app
+  // from the Home Screen. Your backed-up entries are kept. For the next few minutes, the first app to connect
+  // takes over; after that the helper locks again.
+  var p = props_();
+  p.deleteProperty('secret');
+  p.setProperty('claimUntil', String(Date.now() + CLAIM_MINUTES * 60e3));
+  Logger.log('Done. Within ' + CLAIM_MINUTES + ' minutes, tap Connect in the app. Your backed-up entries will come back.');
 }
 
 // ---------------- storage ----------------
@@ -38,13 +48,16 @@ function getEntries_() {
   Object.keys(all).forEach(function (k) { if (k.indexOf('e:') === 0) out[k.slice(2)] = JSON.parse(all[k]); });
   return out;
 }
+// Returns the days that were too big to store, so one oversized day can't block every other day's backup.
 function saveEntries_(entries) {
-  if (!entries) return;
-  var batch = {};
-  Object.keys(entries).forEach(function (d) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && entries[d]) batch['e:' + d] = JSON.stringify(entries[d]);
+  var batch = {}, tooBig = [];
+  Object.keys(entries || {}).forEach(function (d) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !entries[d]) return;
+    var v = JSON.stringify(entries[d]);
+    if (Utilities.newBlob(v).getBytes().length > MAX_ENTRY_BYTES) tooBig.push(d); else batch['e:' + d] = v; // bytes, not characters
   });
   if (Object.keys(batch).length) props_().setProperties(batch);
+  return tooBig;
 }
 function prune_(tz) {
   var cutoff = DiaryReport.addDays(today_(tz), -KEEP_DAYS);
@@ -53,13 +66,6 @@ function prune_(tz) {
 }
 function today_(tz) { return Utilities.formatDate(new Date(), tz || Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
 function hour_(tz) { return +Utilities.formatDate(new Date(), tz || Session.getScriptTimeZone(), 'H'); }
-
-function resetConnection() {
-  // Run this from the editor (▶ Run) if the app says this helper is linked to a different device,
-  // e.g. after removing the app from the Home Screen. Your backed-up entries are kept.
-  props_().deleteProperty('secret');
-  Logger.log('Done. Now tap Connect in the app. Your backed-up entries will come back.');
-}
 
 function ensureTrigger_() {
   var ok = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'hourly'; });
@@ -77,19 +83,22 @@ function doPost(e) {
 
   var p = props_();
   var secret = p.getProperty('secret');
-  if (!secret && req.secret) { p.setProperty('secret', req.secret); secret = req.secret; } // first device to connect owns it
+  // The first device to connect owns the helper: a brand-new one, or one within the window after resetConnection.
+  if (!secret && req.secret && (!p.getProperty('config') || Date.now() < +(p.getProperty('claimUntil') || 0))) {
+    p.setProperty('secret', req.secret); p.deleteProperty('claimUntil'); secret = req.secret;
+  }
   if (!req.secret || req.secret !== secret) return json_({ ok: false, error: 'This helper is linked to a different device. In Apps Script, choose resetConnection and press Run, then tap Connect again.' });
 
   try {
     if (req.config) p.setProperty('config', JSON.stringify(req.config));
-    if (req.entries) saveEntries_(req.entries);
+    var tooBig = req.entries ? saveEntries_(req.entries) : [];
     var cfg = getConfig_() || {};
     ensureTrigger_();
 
     if (req.action === 'sync') {
       prune_(cfg.tz);
       // Tell the app how the automatic email is doing, so a problem never stays hidden.
-      return json_({ ok: true, lastSent: p.getProperty('lastSent') || '', sendError: p.getProperty('sendError') || '' });
+      return json_({ ok: true, lastSent: p.getProperty('lastSent') || '', sendError: p.getProperty('sendError') || '', tooBig: tooBig });
     }
     if (req.action === 'test') {
       var me = Session.getEffectiveUser().getEmail();
@@ -100,6 +109,7 @@ function doPost(e) {
     if (req.action === 'send') {
       if (!cfg.therapistEmail) return json_({ ok: false, error: 'Add your therapist’s email in Settings first.' });
       sendReport_(cfg, req.start, req.end, cfg.therapistEmail, false);
+      markSent_(req.end, today_(cfg.tz)); // so the automatic send doesn't repeat this card
       return json_({ ok: true, sentTo: cfg.therapistEmail });
     }
     if (req.action === 'push-subscribe') {
@@ -116,7 +126,7 @@ function doPost(e) {
     if (req.action === 'push-test') {
       var targets = req.endpoint ? getPushes_().filter(function (x) { return x.subscription.endpoint === req.endpoint; }) : getPushes_();
       if (!targets.length) return json_({ ok: false, error: 'Turn on reminders first.' });
-      var codes = targets.map(function (x) { return sendPush_(x, cfg); });
+      var codes = targets.map(function (x) { return trySendPush_(x, cfg); });
       var good = codes.some(function (c) { return c >= 200 && c < 300; });
       return good ? json_({ ok: true }) : json_({ ok: false, error: 'The notification service replied ' + codes.join(', ') + '. Try turning reminders off and on again.' });
     }
@@ -147,8 +157,8 @@ function sendReport_(cfg, start, end, to, isTest) {
   } catch (err) { pdf = null; }
   var greeting = isTest
     ? '<p style="font-family:sans-serif;color:#6b665c;">This is a test. It’s exactly what your therapist will receive.</p>'
-    : '<p style="font-family:sans-serif;color:#6b665c;">Hi' + (cfg.therapistName ? ' ' + escHtml_(cfg.therapistName) : '') +
-      ', here’s my diary card for this week' + (pdf ? ' (PDF attached too)' : '') + '. See you soon!' + (cfg.name ? '<br>— ' + escHtml_(cfg.name) : '') + '</p>';
+    : '<p style="font-family:sans-serif;color:#6b665c;">Hi' + (cfg.therapistName ? ' ' + DiaryReport.esc(cfg.therapistName) : '') +
+      ', here’s my diary card for this week' + (pdf ? ' (PDF attached too)' : '') + '. See you soon!' + (cfg.name ? '<br>— ' + DiaryReport.esc(cfg.name) : '') + '</p>';
   var html = greeting + body;
   var msg = {
     to: to,
@@ -163,8 +173,11 @@ function sendReport_(cfg, start, end, to, isTest) {
   MailApp.sendEmail(msg);
 }
 
-function validEmail_(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
-function escHtml_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function markSent_(end, today) {
+  var p = props_();
+  p.setProperties({ lastSentEnd: end, lastSent: today });
+  p.deleteProperty('sendError');
+}
 
 // ---------------- the hourly timer ----------------
 function hourly() {
@@ -172,23 +185,16 @@ function hourly() {
   if (!cfg) return;
   var tz = cfg.tz || Session.getScriptTimeZone();
   var today = today_(tz), hour = hour_(tz), p = props_();
-  var dow = DiaryReport.weekday(today);
+  var todayEntry = getEntries_()[today];
 
   // 1) Auto-send to therapist — only to an address you confirmed in the app.
-  if (cfg.autoSend && validEmail_(cfg.therapistEmail) && cfg.emailConfirmed === cfg.therapistEmail &&
-      cfg.sessionDay !== undefined && cfg.sessionDay !== null && cfg.sessionDay !== '') {
-    var sessionDay = +cfg.sessionDay, morn = cfg.sendWhen === 'morn';
-    var sendDow = morn ? sessionDay : (sessionDay + 6) % 7;
-    // The night before, today is the last day on the card: wait until it is saved (11 PM at the latest).
-    var todayEntry = getEntries_()[today];
-    var ready = morn ? hour >= 7 : hour >= 20 && (hour >= 23 || !!(todayEntry && todayEntry.done && DiaryReport.isFilled(todayEntry)));
-    if (dow === sendDow && ready && p.getProperty('lastSent') !== today) {
-      var sessionDate = morn ? today : DiaryReport.addDays(today, 1);
-      var start = DiaryReport.addDays(sessionDate, -7), end = DiaryReport.addDays(sessionDate, -1);
+  var session = sessionToSend_(cfg, today, hour, todayEntry);
+  if (session) {
+    var end = DiaryReport.addDays(session, -1);
+    if (p.getProperty('lastSentEnd') !== end && p.getProperty('lastSent') !== today) {
       try {
-        sendReport_(cfg, start, end, cfg.therapistEmail, false);
-        p.setProperty('lastSent', today);
-        p.deleteProperty('sendError');
+        sendReport_(cfg, DiaryReport.addDays(session, -7), end, cfg.therapistEmail, false);
+        markSent_(end, today);
       } catch (err) { // tried again next hour; the app shows this message
         p.setProperty('sendError', today + ': ' + String(err && err.message || err).slice(0, 200));
       }
@@ -199,9 +205,9 @@ function hourly() {
   var hours = (cfg.pushHours || []).map(Number);
   if (cfg.pushOn && hours.indexOf(hour) >= 0) {
     var pushes = getPushes_(), stamp = today + '@' + hour;
-    if (pushes.length && p.getProperty('lastPush') !== stamp && !DiaryReport.isFilled(getEntries_()[today])) {
+    if (pushes.length && p.getProperty('lastPush') !== stamp && !DiaryReport.isFilled(todayEntry)) {
       p.setProperty('lastPush', stamp);
-      pushes.forEach(function (x) { sendPush_(x, cfg); });
+      pushes.forEach(function (x) { trySendPush_(x, cfg); }); // one broken device must not stop the others
     }
   }
 
@@ -209,19 +215,31 @@ function hourly() {
   if (cfg.remindHour !== undefined && cfg.remindHour !== null && cfg.remindHour !== '' &&
       hour >= +cfg.remindHour && p.getProperty('lastRemind') !== today) {
     p.setProperty('lastRemind', today);
-    var e = getEntries_()[today];
-    if (!DiaryReport.isFilled(e)) {
+    if (!DiaryReport.isFilled(todayEntry)) {
       var me = Session.getEffectiveUser().getEmail();
-      var link = cfg.appUrl ? '<p><a href="' + cfg.appUrl + '" style="display:inline-block;background:#2f6b4f;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600;">Fill out today’s card</a></p>' : '';
+      var link = cfg.appUrl ? '<p><a href="' + DiaryReport.esc(cfg.appUrl) + '" style="display:inline-block;background:#2f6b4f;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600;">Fill out today’s card</a></p>' : '';
       MailApp.sendEmail({
         to: me,
         subject: '2-minute check-in: today’s diary card',
-        htmlBody: '<div style="font-family:sans-serif;color:#23261f;"><p>Hey' + (cfg.name ? ' ' + escHtml_(cfg.name) : '') +
+        htmlBody: '<div style="font-family:sans-serif;color:#23261f;"><p>Hey' + (cfg.name ? ' ' + DiaryReport.esc(cfg.name) : '') +
           ' — gentle reminder to fill out today’s diary card. It only takes a couple of minutes.</p>' + link + '</div>',
         name: 'DBT diary card'
       });
     }
   }
+}
+
+// Which session's card is due right now (its date), or null. Night before: once today's card is saved, 11 PM at
+// the latest, with a catch-up before 7 AM in case the 11 PM run was missed. Morning of: from 7 AM.
+function sessionToSend_(cfg, today, hour, todayEntry) {
+  if (!cfg.autoSend || !DiaryReport.validEmail(cfg.therapistEmail) || cfg.emailConfirmed !== cfg.therapistEmail) return null;
+  if (cfg.sessionDay === undefined || cfg.sessionDay === null || cfg.sessionDay === '') return null;
+  var sessionDay = +cfg.sessionDay, dow = DiaryReport.weekday(today);
+  if (cfg.sendWhen === 'morn') return dow === sessionDay && hour >= 7 ? today : null;
+  var saved = !!(todayEntry && todayEntry.done && DiaryReport.isFilled(todayEntry));
+  if (dow === (sessionDay + 6) % 7 && hour >= 20 && (hour >= 23 || saved)) return DiaryReport.addDays(today, 1);
+  if (dow === sessionDay && hour < 7) return today;
+  return null;
 }
 
 // ---------------- push notifications ----------------
@@ -239,10 +257,13 @@ function savePushes_(list) {
   else props_().deleteProperty('push');
 }
 
+function trySendPush_(push, cfg) {
+  try { return sendPush_(push, cfg); } catch (err) { return 0; } // network trouble or a bad key: report it as failed
+}
 function sendPush_(push, cfg) {
   var endpoint = push.subscription.endpoint;
   var aud = endpoint.match(/^https:\/\/[^/]+/)[0];
-  var sub = cfg.appUrl ? cfg.appUrl.match(/^https:\/\/[^/]+/)[0] : 'https://github.com';
+  var sub = ((cfg.appUrl || '').match(/^https:\/\/[^/]+/) || ['https://github.com'])[0]; // VAPID needs an https contact
   var jwt = vapidJwt_(aud, sub, Math.floor(Date.now() / 1000) + 12 * 3600, push.vapid.d);
   var res = UrlFetchApp.fetch(endpoint, {
     method: 'post',

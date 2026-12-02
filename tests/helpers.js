@@ -175,7 +175,7 @@ export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
     Logger: { log() {} },
   };
   const names = Object.keys(fakes);
-  const api = new Function(...names, read('apps-script/Code.gs') + '\nreturn { doPost, doGet, hourly, setup, P256 };')(...names.map((n) => fakes[n]));
+  const api = new Function(...names, read('apps-script/Code.gs') + '\nreturn { doPost, doGet, hourly, authorize, resetConnection, P256 };')(...names.map((n) => fakes[n]));
   const post = (body) => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) } }).text);
   return { ...api, post, props, sent, triggers, clock, fetched, setPushCode: (c) => { pushCode = c; }, setPdfFails: (v) => { pdfFails = v; }, setMailError: (v) => { mailError = v; } };
 }

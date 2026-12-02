@@ -494,3 +494,49 @@ Deno.test({ ...T, name: 'settings saved by an older version get their missing pi
   assertEquals(app.config().pushHours, [12, 18, 21]);
   assertStringIncludes(app.text(), 'Reminders');
 });
+
+Deno.test({ ...T, name: 'reconnecting keeps the choices you made before, like automatic sending being off' }, async () => {
+  const app = bootApp({ hash: '#/settings', config: { skeuo: true, goals: [] }, fetchImpl: (b) => b.action === 'pull'
+    ? { ok: true, entries: {}, config: { autoSend: false, sendWhen: 'morn', ccMe: false, therapistEmail: 'dr@example.com', skeuo: false, tz: 'X', appUrl: 'https://x' } }
+    : { ok: true, sentTo: 'me@example.com' } });
+  app.type('#script-url', 'https://script.google.com/macros/s/abc/exec').clickText('Connect');
+  await until(() => app.config().scriptUrl);
+  const c = app.config();
+  assertEquals([c.autoSend, c.sendWhen, c.ccMe], [false, 'morn', false]);
+  assertEquals(c.skeuo, true, 'the look belongs to this device');
+  assertEquals([c.tz, c.appUrl], [undefined, undefined], 'helper-only fields are not settings');
+});
+
+Deno.test({ ...T, name: 'a backup file cannot point the app at a non-Google address' }, async () => {
+  const app = bootApp({ hash: '#/settings' });
+  const backup = { entries: { [today]: { emotions: { joy: 2 }, updated: 5 } }, config: { name: 'Sam', goals: [], scriptUrl: 'https://evil.example/collect', secret: 'stolen' } };
+  const input = app.$('#import-file');
+  Object.defineProperty(input, 'files', { value: [new Blob([JSON.stringify(backup)])] });
+  const ev = input.ownerDocument.createEvent('Event'); ev.initEvent('change', true, true);
+  input.dispatchEvent(ev);
+  await until(() => app.config().name === 'Sam');
+  assertEquals(app.config().scriptUrl, '');
+  assert(app.config().secret !== 'stolen');
+  assertEquals(app.entries()[today].emotions.joy, 2);
+});
+
+Deno.test({ ...T, name: 'an edit made while a sync is on its way is sent next time, not dropped' }, async () => {
+  let edited = false;
+  const cfg = { scriptUrl: 'https://script.google.com/macros/s/abc/exec', secret: 's', goals: [] };
+  const app = bootApp({ config: cfg, hash: '#/day/' + today + '/feel', entries: { [today]: { emotions: { joy: 1 }, updated: 1 } },
+    storage: { 'dc.dirty': JSON.stringify({ [today]: 1 }) },
+    fetchImpl: (b) => {
+      if (b.action === 'sync' && !edited) { edited = true; app.$$('.seg button')[3].click(); } // you tap while it uploads
+      return { ok: true };
+    } });
+  await until(() => edited, 4000);
+  await new Promise((r) => setTimeout(r, 0));
+  assert(JSON.parse(app.storage.get('dc.dirty'))[today], 'the newer edit is still waiting to be sent');
+});
+
+Deno.test({ ...T, name: 'viewing a day does not save an empty entry for it' }, () => {
+  const past = localDate(-3);
+  const app = bootApp({ hash: '#/day/' + past + '/feel' });
+  app.go('#/day/' + past + '/skills').go('#/skills/' + past).go('#/');
+  assertEquals(app.entries()[past], undefined);
+});

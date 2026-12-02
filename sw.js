@@ -9,7 +9,7 @@
  */
 // Offline support, update flow, and reminder notifications.
 // CACHE is stamped by `deno task build` from the files' contents, so every change triggers an update.
-var CACHE = 'diary-card-3ca3c3892c';
+var CACHE = 'diary-card-d9f63885d3';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'report.js', 'manifest.webmanifest', 'manifest-skeuo.webmanifest', 'icons/icon.svg', 'icons/icon-skeuo.svg', 'icons/apple-touch-icon.png', 'icons/apple-touch-icon-skeuo.png', 'icons/icon-skeuo-192.png', 'icons/icon-skeuo-512.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 // Install: download a fresh copy of every file. Wait (no skipWaiting) so the app can offer "Update".
@@ -34,8 +34,10 @@ self.addEventListener('message', function (e) {
 self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(function (hit) {
-    return hit || fetch(e.request);
+  // Opening the app (?look=skeuo and the like) is served from the cached page; offline, any page falls back to it.
+  var nav = e.request.mode === 'navigate';
+  e.respondWith(caches.match(e.request, { ignoreSearch: nav }).then(function (hit) {
+    return hit || fetch(e.request).catch(function (err) { return nav ? caches.match('./') : Promise.reject(err); });
   }));
 });
 

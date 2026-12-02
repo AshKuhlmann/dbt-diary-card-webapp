@@ -107,7 +107,8 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .legal { margin: 40px 16px 0; text-align: center; font-size: 13px; line-height: 1.6; color: var(--ink-3); }
 .legal a { color: inherit; text-decoration: underline; }
 .view { animation: fade .22s var(--ease); }
-@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* opacity only: a transform on .view would pin the fixed bars inside it while the fade runs */
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* ============================================================
    Type
@@ -137,9 +138,6 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); }
 .pad { padding: 20px; }
-.stack > * + * { margin-top: 12px; }
-.row { display: flex; gap: 12px; }
-.row > * { flex: 1; }
 
 .icon-btn {
   width: 40px; height: 40px; border-radius: 50%;
@@ -226,7 +224,7 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
   transition: background .15s;
 }
 .list-item:active { background: var(--fill); }
-.list-item + .list-item { border-top: 1px solid var(--line); margin-left: 0; }
+.list-item + .list-item { border-top: 1px solid var(--line); }
 .list-item .tile { width: 32px; height: 32px; border-radius: var(--r-xs); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
 .list-item .tile .i { width: 18px; height: 18px; }
 .list-item .txt { flex: 1; min-width: 0; }
@@ -243,6 +241,32 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 #email-check .btn { margin-top: 12px; }
 .email-ok { display: flex; align-items: center; gap: 6px; }
 .email-ok .i { width: 16px; height: 16px; color: var(--success); }
+
+/* Home: compact bar that slides down once the big header scrolls away (phones; wide screens have the sidebar) */
+.topbar.home-bar {
+  position: fixed; left: 0; right: 0; margin: 0;
+  transform: translateY(-100%); visibility: hidden;
+  transition: transform .25s var(--ease), visibility 0s .25s;
+}
+.topbar.home-bar.show { transform: none; visibility: visible; transition: transform .25s var(--ease); }
+.topbar.home-bar .streak-pill { justify-self: start; }
+.topbar.home-bar .icon-btn { justify-self: end; }
+
+/* ============================================================
+   Errors from the Google helper
+   ============================================================ */
+/* A helper error: bold title, then numbered steps that are easy to follow one at a time */
+.err-box { margin-top: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--fill); border: 1px solid var(--danger); }
+.err-title { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; color: var(--danger); }
+.err-title .i { width: 20px; height: 20px; margin-top: 1px; }
+.err-step { margin: 8px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink); }
+.err-steps { margin: 10px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.45; color: var(--ink); }
+.err-steps li + li { margin-top: 8px; }
+.err-box .btn { margin-top: 12px; }
+.err-cases { margin: 14px 0 0; }
+.err-cases dt { font-size: 15px; font-weight: 600; color: var(--ink); }
+.err-cases dd { margin: 2px 0 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.err-cases dd + dt { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 
 /* ============================================================
    Check-in
@@ -266,30 +290,6 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .topbar.scrolled .title-sm { opacity: 1; }
 .topbar .step-count { white-space: nowrap; font-size: 13px; color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; }
 
-/* Home: compact bar that slides down once the big header scrolls away (phones; wide screens have the sidebar) */
-.topbar.home-bar {
-  position: fixed; left: 0; right: 0; margin: 0;
-  transform: translateY(-100%); visibility: hidden;
-  transition: transform .25s var(--ease), visibility 0s .25s;
-}
-.topbar.home-bar.show { transform: none; visibility: visible; transition: transform .25s var(--ease); }
-.topbar.home-bar .streak-pill { justify-self: start; }
-.topbar.home-bar .icon-btn { justify-self: end; }
-#connect-error { margin-top: 12px; }
-/* A helper error: bold title, then numbered steps that are easy to follow one at a time */
-.err-box { margin-top: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--fill); border: 1px solid var(--danger); }
-.err-title { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; color: var(--danger); }
-.err-title .i { width: 20px; height: 20px; margin-top: 1px; }
-.err-step { margin: 8px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink); }
-.err-steps { margin: 10px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.45; color: var(--ink); }
-.err-steps li + li { margin-top: 8px; }
-.err-box .btn { margin-top: 12px; }
-.err-cases { margin: 14px 0 0; }
-.err-cases dt { font-size: 15px; font-weight: 600; color: var(--ink); }
-.err-cases dd { margin: 2px 0 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
-.err-cases dd + dt { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-@media (min-width: 960px) { .topbar.home-bar { display: none; } }
-
 .progress { display: grid; gap: 4px; margin: 0 0 28px; }
 .progress span { height: 4px; border-radius: var(--r-pill); background: var(--fill); transition: background .25s; }
 .progress span.on { background: var(--accent); }
@@ -297,6 +297,7 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .step-head { margin: 0 4px 20px; }
 .step-head .body-2 { margin-top: 6px; }
 .step-tools { display: flex; justify-content: flex-end; margin: -8px 4px 8px; }
+.step-tools.centered { justify-content: center; margin-top: 8px; }
 
 .q { padding: 16px 16px 18px; }
 .q + .q { border-top: 1px solid var(--line); }
@@ -474,7 +475,6 @@ select {
   background: var(--accent-soft); color: var(--accent);
   font-size: 13px; font-weight: 600; display: grid; place-items: center;
 }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--fill); padding: 2px 6px; border-radius: var(--r-xs); color: var(--ink); }
 details summary { cursor: pointer; color: var(--accent); font-size: 15px; font-weight: 500; list-style: none; padding: 4px 0; }
 details summary::-webkit-details-marker { display: none; }
 details[open] summary { margin-bottom: 12px; }
@@ -568,18 +568,19 @@ kbd {
   .btn:hover { opacity: .92; }
   .btn.secondary:hover, .icon-btn.nav:hover { background: var(--fill-press); opacity: 1; }
   .icon-btn:hover { color: var(--ink); }
-  .seg button:not(.on):hover, .chip:not(.on):hover { background: var(--fill-press); }
+  :root:not([data-theme="skeuo"]) .seg button:not(.on):hover, :root:not([data-theme="skeuo"]) .chip:not(.on):hover { background: var(--fill-press); }
   .list-item:hover, .skill-row:hover, .option:hover, .jump-btn:hover { background: var(--fill); }
   .cal-day:not(.done):not(.partial):not([disabled]):hover { background: var(--fill); }
   .link:hover { opacity: .8; }
-  .side-link:not(.on):hover { background: var(--fill); color: var(--ink); }
+  :root:not([data-theme="skeuo"]) .side-link:not(.on):hover { background: var(--fill); color: var(--ink); }
 }
 
 /* ============================================================
    Wide screens (Mac, iPad landscape): sidebar + two columns
    ============================================================ */
-@media (min-width: 960px) {
+@media (min-width: 960px) { /* the one wide-screen breakpoint; media queries can't use a variable */
   body { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+  .topbar.home-bar { display: none; } /* the sidebar is always there */
   #side {
     display: flex; flex-direction: column; gap: 4px;
     position: sticky; top: 0; height: 100vh; height: 100dvh;
@@ -641,6 +642,16 @@ kbd {
   --accent-press: #0e3f7c;
   --bar: #1c1c1c;
   --font-display: "Noteworthy", "Marker Felt", "Bradley Hand", cursive;
+  /* light-only theme: restate the tokens the dark-mode block changes */
+  --danger: #d1435b;
+  --success: #34a46e;
+  --m-mind: #2f9a8a;
+  --m-dt: #c97a2c;
+  --m-ie: #3f7fd6;
+  --m-er: #d4577a;
+  --m-other: #8a63d2;
+  --knob: #ffffff;
+  --shadow-lg: 0 8px 30px rgba(50, 40, 20, .16);
   --sk-leather-1: #9a6a3f;
   --sk-leather-2: #7e502c;
   --sk-leather-3: #6a4022;
@@ -729,10 +740,11 @@ kbd {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -2px 3px rgba(0, 0, 0, .2), 0 2px 4px rgba(0, 0, 0, .4);
   text-shadow: 0 -1px 0 rgba(0, 0, 0, .45);
 }
-[data-theme="skeuo"] .btn:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .4); }
+[data-theme="skeuo"] .btn:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .4); filter: brightness(.82); }
 [data-theme="skeuo"] .btn.secondary,
 [data-theme="skeuo"] .seg button,
-[data-theme="skeuo"] .chip {
+[data-theme="skeuo"] .chip,
+[data-theme="skeuo"] .step-tools .link {
   background: var(--sk-grey); border: 1px solid var(--line-strong); color: var(--ink);
   box-shadow: inset 0 1px 0 var(--sk-grey-1), 0 1px 2px rgba(0, 0, 0, .2); text-shadow: 0 1px 0 var(--sk-grey-1);
 }
@@ -749,19 +761,14 @@ kbd {
   background: var(--sk-gloss); color: var(--accent-ink);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 1px 2px rgba(0, 0, 0, .35);
 }
+[data-theme="skeuo"] .cal-day.done.is-today { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--accent), inset 0 1px 0 rgba(255, 255, 255, .6); }
 [data-theme="skeuo"] .toggle input { box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35); }
 
 /* in-step links become small glossy buttons, so they read as tappable on the lined paper */
-[data-theme="skeuo"] .step-tools .link {
-  padding: 7px 14px; border-radius: var(--r-pill); font-size: 14px; font-weight: 600;
-  background: var(--sk-grey); border: 1px solid var(--line-strong); color: var(--accent-press);
-  box-shadow: inset 0 1px 0 var(--sk-grey-1), 0 1px 2px rgba(0, 0, 0, .2); text-shadow: 0 1px 0 var(--sk-grey-1);
-}
+[data-theme="skeuo"] .step-tools .link { padding: 7px 14px; border-radius: var(--r-pill); font-size: 14px; font-weight: 600; color: var(--accent-press); }
 [data-theme="skeuo"] .step-tools .link .i { width: 16px; height: 16px; }
-[data-theme="skeuo"] .step-tools .link:active { box-shadow: inset 0 2px 4px rgba(0, 0, 0, .25); }
 
-/* iOS 6 press states: glossy buttons darken; white controls and table rows light up blue while held */
-[data-theme="skeuo"] .btn:active { filter: brightness(.82); }
+/* iOS 6 press states: glossy buttons darken (above); white controls and table rows light up blue while held */
 [data-theme="skeuo"] .btn.secondary:active,
 [data-theme="skeuo"] .seg button:active,
 [data-theme="skeuo"] .chip:active,
@@ -774,7 +781,8 @@ kbd {
 }
 [data-theme="skeuo"] .option:active .caption, [data-theme="skeuo"] .skill-row:active .caption { color: inherit; }
 [data-theme="skeuo"] .icon-btn.nav:active,
-[data-theme="skeuo"] .header .icon-btn:active { filter: brightness(.75); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .55); }
+[data-theme="skeuo"] .header .icon-btn:active,
+[data-theme="skeuo"] .home-bar .icon-btn:active { filter: brightness(.75); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .55); }
 [data-theme="skeuo"] .topbar .center .icon-btn:active { background: rgba(0, 0, 0, .3); }
 
 /* iOS 6 navigation: both pages slide the full width together; the leather bar and bottom toolbar stay put */
@@ -837,4 +845,4 @@ kbd {
   [data-theme="skeuo"] .header { margin: -32px -40px 24px; padding: 30px 40px 30px; }
 }
 
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .done-view .ring .i { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .done-view .ring .i { stroke-dashoffset: 0; } }

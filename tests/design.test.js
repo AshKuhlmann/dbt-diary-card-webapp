@@ -82,8 +82,14 @@ Deno.test('offline cache lists real files, and every page asset is cached', () =
   for (const ref of [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1])) {
     assert(files.includes(ref), `${ref} is used by index.html but not cached for offline use`);
   }
-  const manifest = JSON.parse(read('manifest.webmanifest'));
-  for (const icon of manifest.icons) Deno.statSync(new URL('../' + icon.src, import.meta.url));
+  for (const m of ['manifest.webmanifest', 'manifest-skeuo.webmanifest']) {
+    assert(files.includes(m), `${m} is not cached`);
+    for (const icon of JSON.parse(read(m)).icons) assert(files.includes(icon.src), `${icon.src} (from ${m}) is not cached`);
+  }
+  // Files the theme switch points at (index.html's inline script and app.js) must be cached too.
+  for (const f of [...(html + app).matchAll(/'((?:icons\/[\w-]+|manifest[\w-]*)\.(?:svg|png|webmanifest))'/g)].map((m) => m[1])) {
+    assert(files.includes(f), `${f} is used by the theme switch but not cached`);
+  }
 });
 
 Deno.test('build is up to date: Code.gs matches its sources and sw.js has the current version', async () => {

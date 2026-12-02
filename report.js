@@ -117,6 +117,7 @@ var DiaryReport = (function () {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   function has(v) { return v !== undefined && v !== null && v !== ''; }
+  function validEmail(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
   function goalVal(e, id) { return (e && e.goals && e.goals[id]) || {}; }
 
   function isFilled(e) {
@@ -224,15 +225,15 @@ var DiaryReport = (function () {
       html += '<tr><td style="' + td + 'text-align:left;padding-left:8px;white-space:nowrap;"><b>' + DAY_CARD[weekday(d)] + '</b> <span style="font-size:11px;color:' + SOFT + ';">' + dayDate(d) + '</span></td>';
       s.goals.forEach(function (g) {
         var v = goalVal(e, g.id);
-        html += '<td style="' + td + '">' + (has(v.urge) ? v.urge : '') + '</td>';
+        html += '<td style="' + td + '">' + (has(v.urge) ? esc(v.urge) : '') + '</td>';
         html += '<td style="' + td + 'white-space:nowrap;font-size:12px;">' +
           (v.did === true ? circled('Y') + ' / N' : v.did === false ? 'Y / ' + circled('N') : faint('Y / N')) + '</td>';
       });
       EMOTIONS.forEach(function (em) {
         var v = e.emotions ? e.emotions[em.id] : undefined;
-        html += '<td style="' + td + '">' + (has(v) ? v : '') + '</td>';
+        html += '<td style="' + td + '">' + (has(v) ? esc(v) : '') + '</td>';
       });
-      html += '<td style="' + td + '">' + (has(e.skillsRating) ? e.skillsRating : '') + '</td></tr>';
+      html += '<td style="' + td + '">' + (has(e.skillsRating) ? esc(e.skillsRating) : '') + '</td></tr>';
     });
 
     // Scale keys, worded as on the paper card
@@ -314,6 +315,6 @@ var DiaryReport = (function () {
   return {
     EMOTIONS: EMOTIONS, SCALE_06: SCALE_06, SCALE_07: SCALE_07, MODULES: MODULES, SKILLS: SKILLS, DAY_SHORT: DAY_SHORT,
     parse: parse, fmt: fmt, addDays: addDays, weekday: weekday, pretty: pretty, prettyShort: prettyShort, prettyRange: prettyRange, range: range,
-    isFilled: isFilled, summarize: summarize, buildHTML: buildHTML, buildText: buildText, skillByN: skillByN
+    isFilled: isFilled, validEmail: validEmail, esc: esc, summarize: summarize, buildHTML: buildHTML, buildText: buildText, skillByN: skillByN
   };
 })();

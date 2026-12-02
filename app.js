@@ -51,24 +51,41 @@
   function icon(name) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
 
   // ---------------- storage ----------------
-  var KEY_E = 'dc.entries', KEY_C = 'dc.config', KEY_DIRTY = 'dc.dirty';
+  var KEY_E = 'dc.entries', KEY_C = 'dc.config', KEY_DIRTY = 'dc.dirty', KEY_SYNC = 'dc.sync';
+  var KEY_VAPID = 'dc.vapid', KEY_PUSH_ENDPOINT = 'dc.pushEndpoint', KEY_JUST_UPDATED = 'dc.justUpdated';
   function load(k, def) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
   function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('Couldn’t save — storage is full or blocked'); } }
 
   var entries = load(KEY_E, {});
-  var config = load(KEY_C, null) || {
-    name: '', therapistName: '', therapistEmail: '',
-    sessionDay: '', sendWhen: 'eve', autoSend: true, ccMe: true, remindHour: '',
-    goals: [], pushOn: false, pushHours: [12, 18, 21], scriptUrl: '', secret: ''
+  function defaultConfig() {
+    return {
+      name: '', therapistName: '', therapistEmail: '',
+      sessionDay: '', sendWhen: 'eve', autoSend: true, ccMe: true, remindHour: '',
+      goals: [], pushOn: false, pushHours: [12, 18, 21], scriptUrl: '', secret: ''
+    };
+  }
+  // Settings that belong to this device, never copied from a backup or from the Google helper.
+  var DEVICE_KEYS = ['secret', 'scriptUrl', 'pushOn', 'skeuo'];
+  var config = load(KEY_C, null) || defaultConfig();
+  // Icon and manifest for each look (index.html picks the same files before the app loads).
+  var THEME_FILES = {
+    plain: { icon: 'icons/icon.svg', touch: 'icons/apple-touch-icon.png', manifest: 'manifest.webmanifest' },
+    skeuo: { icon: 'icons/icon-skeuo.svg', touch: 'icons/apple-touch-icon-skeuo.png', manifest: 'manifest-skeuo.webmanifest' }
   };
   // Fill in anything a saved or restored config is missing (older versions, hand-edited backups).
   function normalizeConfig(c) {
+    var def = defaultConfig();
+    Object.keys(def).forEach(function (k) { if (c[k] === undefined || c[k] === null) c[k] = def[k]; });
     if (!Array.isArray(c.goals)) c.goals = [];
-    if (!Array.isArray(c.pushHours)) c.pushHours = [12, 18, 21];
+    if (!Array.isArray(c.pushHours)) c.pushHours = def.pushHours;
+    if (c.scriptUrl && !validScriptUrl(c.scriptUrl)) c.scriptUrl = '';
     delete c.trackers; delete c.welcomed; // from an earlier version
     if (!c.secret) c.secret = randomId();
     return c;
   }
+  // The only place diary data may be sent: a deployed Google Apps Script web app.
+  // (Google Workspace accounts get /a/macros/<domain>/s/…/exec addresses.)
+  function validScriptUrl(url) { return /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+\/|macros\/)s\/[\w-]+\/exec\/?$/.test(String(url || '')); }
   normalizeConfig(config);
   store(KEY_C, config);
   applyTheme();
@@ -84,17 +101,17 @@
     for (var i = 0; i < metas.length; i++) {
       var m = metas[i];
       if (!m.getAttribute('data-default')) m.setAttribute('data-default', m.getAttribute('content'));
-      m.setAttribute('content', skeuo ? 'rgb(154, 106, 63)' : m.getAttribute('data-default'));
+      var leather = skeuo && window.getComputedStyle ? getComputedStyle(root).getPropertyValue('--sk-leather-1').trim() : '';
+      m.setAttribute('content', leather || m.getAttribute('data-default'));
     }
     // The tab icon, the sidebar logo, and the icon iOS uses for "Add to Home Screen" follow the theme.
     // (iOS keeps a Home Screen icon as it was when added, so switching means removing and re-adding the app.)
-    var fav = document.querySelector('link[rel="icon"]'), touch = document.querySelector('link[rel="apple-touch-icon"]');
-    if (fav) fav.setAttribute('href', brandIcon());
-    if (touch) touch.setAttribute('href', skeuo ? 'icons/apple-touch-icon-skeuo.png' : 'icons/apple-touch-icon.png');
-    var man = document.querySelector('link[rel="manifest"]'); if (man) man.setAttribute('href', skeuo ? 'manifest-skeuo.webmanifest' : 'manifest.webmanifest');
-    var logo = document.querySelector('.brand img'); if (logo) logo.setAttribute('src', brandIcon());
+    var set = skeuo ? THEME_FILES.skeuo : THEME_FILES.plain;
+    var links = { icon: set.icon, 'apple-touch-icon': set.touch, manifest: set.manifest };
+    Object.keys(links).forEach(function (rel) { var l = document.querySelector('link[rel="' + rel + '"]'); if (l) l.setAttribute('href', links[rel]); });
+    var logo = document.querySelector('.brand img'); if (logo) logo.setAttribute('src', set.icon);
   }
-  function brandIcon() { return config.skeuo ? 'icons/icon-skeuo.svg' : 'icons/icon.svg'; }
+  function brandIcon() { return (config.skeuo ? THEME_FILES.skeuo : THEME_FILES.plain).icon; }
   function randomId() {
     var a = new Uint8Array(16); window.crypto.getRandomValues(a);
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
@@ -106,6 +123,8 @@
   var touchMac = /Macintosh/.test(UA) && navigator.maxTouchPoints > 1; // iPadOS reports itself as a Mac
   var isIOSDevice = /iphone|ipad|ipod/i.test(UA) || touchMac;
   var isMac = /Macintosh/.test(UA) && !touchMac;
+  function isStandalone() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
+  function pushSupported() { return !!(navigator.serviceWorker && window.PushManager && window.Notification); }
 
   // ---------------- helpers ----------------
   function today() {
@@ -114,6 +133,10 @@
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function has(v) { return v !== undefined && v !== null && v !== ''; }
+  function isDay(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); }
+  // For drawing a day without creating it: only answering something should add a day to storage.
+  function viewEntry(d) { return entries[d] ? entry(d) : { emotions: {}, goals: {}, skills: [], skillsRating: null, notes: '', done: false }; }
+  function newGoal(label) { return { id: 'g' + Date.now().toString(36), label: label }; }
   function entry(d) {
     if (!entries[d]) entries[d] = { emotions: {}, goals: {}, skills: [], skillsRating: null, notes: '', done: false };
     var e = entries[d];
@@ -153,7 +176,7 @@
   function dayState(d) { var e = entries[d]; return !R.isFilled(e) ? '' : e.done ? 'done' : 'partial'; }
   // A day finished on a later date than the day itself (catching up). Days finished before this was tracked count as on time.
   function lateDone(d) { var e = entries[d]; return !!(e && e.done && e.doneOn && e.doneOn > d); }
-  function validEmail(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
+  var validEmail = R.validEmail;
   function ago(ts) {
     var m = Math.round((Date.now() - ts) / 60000);
     if (m < 2) return 'just now';
@@ -169,6 +192,7 @@
   }
   var DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   function hourLabel(h) { h = +h; return (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM'); }
+  function shortHour(h) { return hourLabel(h).replace(':00', ''); }
 
   // ---------------- sync with Google Apps Script ----------------
   var syncTimer;
@@ -191,7 +215,8 @@
     paste: 'Tap Copy setup code, paste it over everything in Apps Script, and click Save.',
     access: 'In Apps Script, open Deploy → Manage deployments → pencil icon. Set Who has access to Anyone (not “Anyone with a Google account”) and click Deploy.',
     reset: 'In Apps Script, choose resetConnection in the menu next to ▶ Run, then press Run. If it isn’t listed, do the step above first.',
-    url: 'In Apps Script, open Deploy → Manage deployments and copy the Web app URL (it ends in /exec). Paste it here and tap Connect.'
+    url: 'In Apps Script, open Deploy → Manage deployments and copy the Web app URL (it ends in /exec). Paste it here and tap Connect.',
+    authorize: 'In Apps Script, choose authorize in the menu next to ▶ Run, press Run, and allow access.'
   };
   // steps: plain strings (numbered), or [what you see, what to do] pairs (shown as cases under an intro line).
   function helperError(title, steps, opts) {
@@ -207,7 +232,7 @@
       'This happens after removing the app from the Home Screen, or when using another browser.',
       STEP.paste, STEP.reset, 'Tap Connect again. Your backed-up entries come back automatically.']);
     if (/authoriz|permission|required permissions/i.test(m)) return helperError('Google needs your permission again', [
-      'In Apps Script, choose resetConnection in the menu next to ▶ Run, press Run, and allow access.', 'Tap Connect again.']);
+      STEP.authorize, 'Try again.']);
     if (/too many times|quota|limit exceeded/i.test(m)) return helperError('Google’s daily email limit is used up', [
       'Free Google accounts can send about 100 emails a day. It will work again tomorrow.']);
     if (/invalid email|invalid argument.*@/i.test(m)) return helperError('Google rejected an email address', [
@@ -237,7 +262,7 @@
           throw helperError('Google gave an unexpected answer', ['Check that the address ends in /exec.', STEP.paste, STEP.deploy], { check: true });
         }
         if (!j.ok) throw explainServerError(j.error);
-        if (syncState.fail) { delete syncState.fail; store('dc.sync', syncState); } // it works again
+        actionError = null; // the helper answered, so any earlier button failure is over
         return j;
       });
     }, function () {
@@ -246,7 +271,7 @@
       throw helperError('Couldn’t reach your Google helper', [
         ['“Helper is running”', 'The helper is fine. Check your internet and try again.'],
         ['A Google sign-in page', 'In Apps Script: Deploy → Manage deployments → pencil icon. Set Who has access to Anyone, then Deploy.'],
-        ['Authorization needed, or an error', 'In Apps Script, run resetConnection and allow access. Then Deploy → Manage deployments → pencil icon → Version: New version → Deploy.'],
+        ['Authorization needed, or an error', STEP.authorize + ' ' + STEP.deploy],
         ['“File not found” or “unable to open”', 'Copy the Web app URL (ending in /exec) again from Deploy → Manage deployments, and reconnect.']
       ], { check: true, intro: 'Open your helper, then find what you see below.' });
     });
@@ -255,7 +280,7 @@
   function errorBox(e, url) {
     if (!e || !e.title) return '';
     var steps = e.steps || [], cases = steps.length && Array.isArray(steps[0]);
-    var button = e.check && url ? '<a class="btn secondary sm" href="' + esc(url) + '" target="_blank" rel="noopener">Check my helper</a>' : '';
+    var button = e.check && validScriptUrl(url) ? '<a class="btn secondary sm" href="' + esc(url) + '" target="_blank" rel="noopener">Check my helper</a>' : '';
     var h = '<div class="err-box" role="alert"><p class="err-title">' + icon('alert') + '<span>' + esc(e.title) + '</span></p>';
     if (e.intro) h += '<p class="err-step">' + esc(e.intro) + '</p>' + button;
     if (cases) h += '<dl class="err-cases">' + steps.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl>';
@@ -264,68 +289,71 @@
     if (!e.intro) h += button;
     return h + '</div>';
   }
-  // A button's request failed: a short toast, and the full steps wait in Settings → Auto-email.
+  // A button's request (send, test, …) failed: a short toast, and the full steps in Settings → Auto-email.
+  // Kept apart from sync failures, so a failed email doesn't claim your entries aren't reaching Google.
+  var actionError = null;
   function helperFailed(err) {
     if (!err.title) return toast(err.message || 'Something went wrong');
-    toast(err.title + (err.server && !/^#\/settings/.test(location.hash) ? ' · see Settings' : ''));
+    toast(err.title + (err.server && !onSettings() ? ' · see Settings' : ''));
     if (!err.server) return;
-    syncState.fail = { since: (syncState.fail && syncState.fail.since) || Date.now(), err: errData(err) };
-    store('dc.sync', syncState);
-    if (/^#\/settings/.test(location.hash)) refreshSettings();
+    actionError = errData(err);
+    refreshSettingsIfOpen();
   }
   function errData(err) { return { title: err.title || err.message, steps: err.steps || [], intro: err.intro || '', check: !!err.check }; }
   // How the last sync went, so a broken connection is never silent.
-  var syncState = load('dc.sync', {});
+  var syncState = load(KEY_SYNC, {});
+  if (syncState.fail && syncState.fail.msg && !syncState.fail.err) syncState.fail.err = { title: syncState.fail.msg, steps: [] }; // older versions stored text
+  function syncBroken() { return !!(syncState.fail && syncState.fail.err); }
+  function shownError() { return (syncState.fail && syncState.fail.err) || actionError; }
   function syncProblem() {
     if (!config.scriptUrl) return '';
     var f = syncState.fail;
-    if (f && (f.err || f.msg)) return 'Your card isn’t reaching Google. ' + (f.err ? f.err.title : f.msg) + '. Tap to see how to fix it.';
+    if (syncBroken()) return 'Your card isn’t reaching Google. ' + f.err.title + '. Tap to see how to fix it.';
     if (f && Date.now() - f.since > 12 * 3600e3) return 'Your card hasn’t reached Google since ' + ago(f.since).replace(' ago', '') + ' ago. Check your connection, then open Settings.';
     if (syncState.sendError) return 'The automatic email didn’t send (' + syncState.sendError + '). It will try again.';
     return '';
   }
+  // Sends the days changed since the last sync. A day edited while the request is on its way stays marked,
+  // so the newer version goes next time; and only one sync runs at a time.
+  var syncing = null;
   function sync() {
     if (!config.scriptUrl || !navigator.onLine) return Promise.resolve();
-    var sent = Object.keys(dirty), out = {};
-    sent.forEach(function (d) { if (entries[d]) out[d] = entries[d]; });
-    return api('sync', { entries: out }).then(function (j) {
-      sent.forEach(function (d) { delete dirty[d]; });
+    if (syncing) return syncing.then(scheduleSync);
+    var sent = {}, out = {};
+    Object.keys(dirty).forEach(function (d) { if (entries[d]) { out[d] = entries[d]; sent[d] = entries[d].updated; } else delete dirty[d]; });
+    syncing = api('sync', { entries: out }).then(function (j) {
+      Object.keys(sent).forEach(function (d) { if (entries[d] && entries[d].updated === sent[d]) delete dirty[d]; });
       store(KEY_DIRTY, dirty);
       syncState = { ok: Date.now(), lastSent: j.lastSent || '', sendError: j.sendError || '' };
-      store('dc.sync', syncState);
+      store(KEY_SYNC, syncState);
     }, function (err) {
-      // offline is not a problem worth flagging
-      syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), err: err.server ? errData(err) : null };
-      store('dc.sync', syncState);
+      syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), err: errData(err) };
+      store(KEY_SYNC, syncState);
       throw err;
     });
+    var done = function () { syncing = null; };
+    syncing.then(done, done);
+    return syncing;
   }
   window.addEventListener('online', scheduleSync);
-  // Give the pinned top bar a hairline (and show its small title) once the page scrolls under it.
-  window.addEventListener('scroll', function () {
-    var bar = document.querySelector('.topbar');
-    if (bar) bar.classList.toggle('scrolled', window.scrollY > 8);
-    var mini = document.querySelector('.home-bar'), head = document.querySelector('.header');
-    if (mini && head) {
-      var show = head.getBoundingClientRect().bottom < mini.offsetHeight;
-      mini.classList.toggle('show', show);
-      mini.setAttribute('aria-hidden', show ? 'false' : 'true');
-    }
-  }, { passive: true });
 
   // ---------------- routing ----------------
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+  function onSettings() { return /^#\/settings/.test(location.hash); }
   window.addEventListener('hashchange', render);
   document.addEventListener('touchstart', function () {}, { passive: true }); // lets iOS Safari show :active press states
   var returnTo = null; // where the Skills page's back button returns to
 
   // Skeuomorphic theme: pages slide like an iOS 6 navigation controller. Forward pushes in from the right;
   // going back to a page already in the trail (or to an earlier day) slides it back in from the left.
-  var trail = [], lastHash = null;
+  var trail = [], lastHash = null, transitions = 0;
   function navDirection(from, to) {
     if (from === null || from === to) return null;
     var a = from.split('/'), b = to.split('/');
-    if (a[1] === b[1] && a[0] === b[0] && a[3] === b[3] && a[2] !== b[2]) return (b[2] || '') < (a[2] || '') ? 'pop' : 'push'; // same page, other date
+    if (a[1] === b[1] && a[3] === b[3] && a[2] !== b[2]) { // same page, other date: earlier days slide in from the left
+      trail[trail.length - 1] = to;
+      return (b[2] || '') < (a[2] || '') ? 'pop' : 'push';
+    }
     var i = trail.lastIndexOf(to);
     if (i >= 0) { trail.length = i + 1; return 'pop'; }
     trail.push(to); if (trail.length > 50) trail.shift();
@@ -340,12 +368,14 @@
     var root = document.documentElement;
     if (dir && root.dataset.theme === 'skeuo' && document.startViewTransition &&
         !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      var n = ++transitions;
       root.dataset.nav = dir;
       var t = document.startViewTransition(function () {
         draw();
         var v = $app.querySelector('.view'); if (v) v.style.animation = 'none'; // the slide replaces the fade
       });
-      t.finished.then(function () { delete root.dataset.nav; }, function () { delete root.dataset.nav; });
+      var clear = function () { if (n === transitions) delete root.dataset.nav; }; // a newer slide keeps its direction
+      t.finished.then(clear, clear);
     } else draw();
   }
   function draw() {
@@ -359,6 +389,19 @@
     if (h[0] === 'settings') return renderSettings();
     return renderHome();
   }
+  // Give the pinned top bar a hairline (and show its small title) once the page scrolls under it; on Home,
+  // slide in the compact bar once the big header has scrolled away.
+  window.addEventListener('scroll', function () {
+    var bar = document.querySelector('.topbar');
+    if (bar) bar.classList.toggle('scrolled', window.scrollY > 8);
+    var mini = document.querySelector('.home-bar'), head = document.querySelector('.header');
+    if (mini && head) {
+      var show = head.getBoundingClientRect().bottom < mini.offsetHeight;
+      mini.classList.toggle('show', show);
+      mini.setAttribute('aria-hidden', show ? 'false' : 'true');
+    }
+  }, { passive: true });
+
   // Sidebar (shown on wide screens such as a Mac; hidden on phones)
   function renderSide(active) {
     var el = document.getElementById('side');
@@ -382,6 +425,8 @@
   }
 
   // ---------------- HOME ----------------
+  var homeMonth = null; // the month shown in the calendar ('YYYY-MM'); null means this month
+  var MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function renderHome() {
     var t = today(), e = entries[t];
     var done = e && e.done, partial = !done && R.isFilled(e);
@@ -423,7 +468,7 @@
     html += '<div class="home-progress"><p class="section-label">Progress</p><div class="card">' +
       '<div class="stats">' +
       stat(s, 'day streak') +
-      stat(Math.max(bestStreak(), s), 'best streak') +
+      stat(bestStreak(), 'best streak') +
       stat(monthDays, month === t.slice(0, 7) ? 'this month' : 'in ' + MONTHS_FULL[+month.slice(5) - 1].slice(0, 3)) +
       '</div>' + calendar(month, t) + '</div></div>';
 
@@ -446,8 +491,6 @@
 
     paint(html);
   }
-  var homeMonth = null;
-  var MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   // Each digit gets its own span so the skeuomorphic theme can draw one flip card per digit, like a flip clock.
   function stat(n, label) {
     return '<div class="stat"><div class="stat-num">' + String(n).split('').map(function (c) { return '<span class="flip" data-d="' + c + '">' + c + '</span>'; }).join('') +
@@ -514,88 +557,26 @@
     return h + '</div>';
   }
 
+  // The ‹ date › switcher in a page's top bar. `action` moves the page by one day.
+  function dayNav(d, action) {
+    return '<div class="center"><button class="icon-btn plain" data-action="' + action + '" data-n="-1" aria-label="Previous day">' + icon('left') + '</button>' +
+      '<span class="date">' + esc(dayLabel(d)) + '</span>' +
+      '<button class="icon-btn plain" data-action="' + action + '" data-n="1" aria-label="Next day"' + (d >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>';
+  }
+
   function renderStep(d, step) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today()) return go('#/');
+    if (!isDay(d) || d > today()) return go('#/');
     if (STEPS.indexOf(step) < 0) step = 'feel';
-    var idx = STEPS.indexOf(step), e = entry(d), html = '';
+    var idx = STEPS.indexOf(step), e = viewEntry(d), last = idx === STEPS.length - 1;
     var when = d === today() ? 'today' : 'that day';
 
-    html += '<div class="topbar"><button class="icon-btn nav" data-go="#/" aria-label="Close">' + icon('close') + '</button>' +
-      '<div class="center"><button class="icon-btn plain" data-action="shift-day" data-n="-1" aria-label="Previous day">' + icon('left') + '</button>' +
-      '<span class="date">' + esc(dayLabel(d)) + '</span>' +
-      '<button class="icon-btn plain" data-action="shift-day" data-n="1" aria-label="Next day"' + (d >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>' +
-      '<span class="step-count">' + (idx + 1) + ' of ' + STEPS.length + '</span></div>';
-    html += '<div class="progress" style="grid-template-columns:repeat(' + STEPS.length + ',1fr)">' +
-      STEPS.map(function (_, i) { return '<span class="' + (i <= idx ? 'on' : '') + '"></span>'; }).join('') + '</div>';
-
-    if (step === 'feel') {
-      html += head('Feelings', 'How strong did each get at its highest ' + when + '? 0 is not at all, 6 is intense and lasting.');
-      html += '<div class="step-tools"><button class="link" data-action="zero">Set the rest to 0</button></div>';
-      html += '<div class="card">';
-      R.EMOTIONS.forEach(function (em) {
-        var v = e.emotions[em.id];
-        html += '<div class="q"><div class="q-head"><span class="headline">' + esc(em.label) + '</span><span class="q-value">' + (has(v) ? esc(R.SCALE_06[v]) : '') + '</span></div>' +
-          seg(7, 0, 'emotions', em.id, '', v, R.SCALE_06) + '</div>';
-      });
-      html += '</div>';
-    }
-
-    if (step === 'goals') {
-      html += head('Goals', 'How strong was the urge (1 weak, 5 strong), and did you do it?');
-      var goals = namedGoals();
-      if (!goals.length) {
-        html += '<div class="card empty">' + icon('target') + '<p class="headline">Add your goals</p>' +
-          '<p class="body-2">Anything you’re working on — like smoking less or reaching out to friends.</p>' +
-          '<div class="goal-row"><input type="text" id="new-goal" placeholder="e.g. Reach out to a friend" enterkeyhint="done" aria-label="New goal"></div>' +
-          '<div style="margin-top:12px"><button class="btn secondary sm" data-action="add-goal-inline">' + icon('plus') + 'Add goal</button></div></div>';
-      } else {
-        html += '<div class="card">';
-        goals.forEach(function (g) {
-          var v = e.goals[g.id] || {};
-          html += '<div class="q"><div class="q-head"><span class="headline">' + esc(g.label) + '</span></div>' +
-            '<div class="sub"><span>Urge</span>' + seg(5, 1, 'goals', g.id, 'urge', v.urge) + '</div>' +
-            '<div class="sub"><span>Did it?</span><div class="seg n2">' +
-            '<button class="' + (v.did === false ? 'on' : '') + '" data-action="set" data-kind="goals" data-id="' + esc(g.id) + '" data-sub="did" data-v="no" aria-pressed="' + (v.did === false) + '">No</button>' +
-            '<button class="' + (v.did === true ? 'on' : '') + '" data-action="set" data-kind="goals" data-id="' + esc(g.id) + '" data-sub="did" data-v="yes" aria-pressed="' + (v.did === true) + '">Yes</button>' +
-            '</div></div></div>';
-        });
-        html += '</div><div class="step-tools" style="margin-top:8px;justify-content:center"><button class="link" data-go="#/settings">' + icon('pencil') + 'Edit goals</button></div>';
-      }
-    }
-
-    if (step === 'skills') {
-      html += head('Skills', 'Tap the ones you practiced ' + when + '. A little counts.');
-      html += '<div class="card">';
-      R.MODULES.forEach(function (m) {
-        html += '<div class="module"><div class="module-title">' + moduleTile(m.id, 'sm') + esc(m.label) + '</div><div class="chips">';
-        R.SKILLS.filter(function (s) { return s.m === m.id; }).forEach(function (s) {
-          var on = e.skills.indexOf(s.n) >= 0;
-          html += '<button class="chip ' + (on ? 'on' : '') + '" data-action="skill" data-n="' + s.n + '" aria-pressed="' + on + '">' + (on ? icon('check') : '') + esc(s.label) + '</button>';
-        });
-        html += '</div></div>';
-      });
-      html += '</div><div class="step-tools" style="margin-top:8px;justify-content:center"><button class="link" data-go="#/skills/' + d + '">' + icon('book') + 'What each skill means</button></div>';
-    }
-
-    if (step === 'rating') {
-      html += head('Using skills', 'Which best describes ' + when + '?');
-      html += '<div class="card options">';
-      R.SCALE_07.forEach(function (txt, i) {
-        var on = e.skillsRating === i;
-        html += '<button class="option ' + (on ? 'on' : '') + '" data-action="rating" data-v="' + i + '" aria-pressed="' + on + '">' +
-          '<span class="num">' + i + '</span><span class="txt">' + esc(txt) + '</span><span class="tick">' + icon('check') + '</span></button>';
-      });
-      html += '</div>';
-    }
-
-    if (step === 'notes') {
-      html += head('Notes', 'Optional. What happened, what helped, or anything to bring up in session.');
-      html += '<textarea id="notes" placeholder="Write a few words, or tap the microphone on your keyboard to speak.">' + esc(e.notes || '') + '</textarea>';
-    }
-
-    html += '<p class="kbd-hint"><kbd>→</kbd> next &nbsp; <kbd>←</kbd> back &nbsp; <kbd>esc</kbd> close</p>';
-    var last = idx === STEPS.length - 1;
-    html += '<div class="bar"><div class="inner">' +
+    var html = '<div class="topbar"><button class="icon-btn nav" data-go="#/" aria-label="Close">' + icon('close') + '</button>' +
+      dayNav(d, 'shift-day') + '<span class="step-count">' + (idx + 1) + ' of ' + STEPS.length + '</span></div>' +
+      '<div class="progress" style="grid-template-columns:repeat(' + STEPS.length + ',1fr)">' +
+      STEPS.map(function (_, i) { return '<span class="' + (i <= idx ? 'on' : '') + '"></span>'; }).join('') + '</div>' +
+      STEP_VIEWS[step](e, d, when) +
+      '<p class="kbd-hint"><kbd>→</kbd> next &nbsp; <kbd>←</kbd> back &nbsp; <kbd>esc</kbd> close</p>' +
+      '<div class="bar"><div class="inner">' +
       (idx > 0 ? '<button class="btn secondary back" data-action="prev" aria-label="Back">' + icon('left') + '</button>' : '') +
       '<button class="btn" data-action="' + (last ? 'finish' : 'next') + '">' + (last ? 'Save' : 'Next') + '</button></div></div>';
 
@@ -606,6 +587,70 @@
     if (ta) ta.addEventListener('input', function () { entry(d).notes = ta.value; touchSoon(d); });
     var ng = document.getElementById('new-goal');
     if (ng) ng.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addGoalInline(); } });
+  }
+
+  // The body of each check-in step: (entry, day, 'today' | 'that day') → HTML.
+  var STEP_VIEWS = {
+    feel: function (e, d, when) {
+      var h = head('Feelings', 'How strong did each get at its highest ' + when + '? 0 is not at all, 6 is intense and lasting.') +
+        '<div class="step-tools"><button class="link" data-action="zero">Set the rest to 0</button></div><div class="card">';
+      R.EMOTIONS.forEach(function (em) {
+        var v = e.emotions[em.id];
+        h += '<div class="q"><div class="q-head"><span class="headline">' + esc(em.label) + '</span><span class="q-value">' + (has(v) ? esc(R.SCALE_06[v]) : '') + '</span></div>' +
+          seg(7, 0, 'emotions', em.id, '', v, R.SCALE_06) + '</div>';
+      });
+      return h + '</div>';
+    },
+    goals: function (e) {
+      var h = head('Goals', 'How strong was the urge (1 weak, 5 strong), and did you do it?'), goals = namedGoals();
+      if (!goals.length) {
+        return h + '<div class="card empty">' + icon('target') + '<p class="headline">Add your goals</p>' +
+          '<p class="body-2">Anything you’re working on — like smoking less or reaching out to friends.</p>' +
+          '<div class="goal-row"><input type="text" id="new-goal" placeholder="e.g. Reach out to a friend" enterkeyhint="done" aria-label="New goal"></div>' +
+          '<div style="margin-top:12px"><button class="btn secondary sm" data-action="add-goal-inline">' + icon('plus') + 'Add goal</button></div></div>';
+      }
+      h += '<div class="card">';
+      goals.forEach(function (g) {
+        var v = e.goals[g.id] || {};
+        var yn = function (val, label) {
+          return '<button class="' + (v.did === val ? 'on' : '') + '" data-action="set" data-kind="goals" data-id="' + esc(g.id) + '" data-sub="did" data-v="' + (val ? 'yes' : 'no') + '" aria-pressed="' + (v.did === val) + '">' + label + '</button>';
+        };
+        h += '<div class="q"><div class="q-head"><span class="headline">' + esc(g.label) + '</span></div>' +
+          '<div class="sub"><span>Urge</span>' + seg(5, 1, 'goals', g.id, 'urge', v.urge) + '</div>' +
+          '<div class="sub"><span>Did it?</span><div class="seg n2">' + yn(false, 'No') + yn(true, 'Yes') + '</div></div></div>';
+      });
+      return h + '</div>' + stepLink('#/settings', icon('pencil'), 'Edit goals');
+    },
+    skills: function (e, d, when) {
+      var h = head('Skills', 'Tap the ones you practiced ' + when + '. A little counts.') + '<div class="card">';
+      R.MODULES.forEach(function (m) {
+        h += '<div class="module"><div class="module-title">' + moduleTile(m.id, 'sm') + esc(m.label) + '</div><div class="chips">';
+        R.SKILLS.filter(function (s) { return s.m === m.id; }).forEach(function (s) {
+          var on = e.skills.indexOf(s.n) >= 0;
+          h += '<button class="chip ' + (on ? 'on' : '') + '" data-action="skill" data-n="' + s.n + '" aria-pressed="' + on + '">' + (on ? icon('check') : '') + esc(s.label) + '</button>';
+        });
+        h += '</div></div>';
+      });
+      return h + '</div>' + stepLink('#/skills/' + d, icon('book'), 'What each skill means');
+    },
+    rating: function (e, d, when) {
+      var h = head('Using skills', 'Which best describes ' + when + '?') + '<div class="card options">';
+      R.SCALE_07.forEach(function (txt, i) {
+        var on = e.skillsRating === i;
+        h += '<button class="option ' + (on ? 'on' : '') + '" data-action="rating" data-v="' + i + '" aria-pressed="' + on + '">' +
+          '<span class="num">' + i + '</span><span class="txt">' + esc(txt) + '</span><span class="tick">' + icon('check') + '</span></button>';
+      });
+      return h + '</div>';
+    },
+    notes: function (e) {
+      // The length cap keeps one day within what the Google helper can store (9 KB per day).
+      return head('Notes', 'Optional. What happened, what helped, or anything to bring up in session.') +
+        '<textarea id="notes" maxlength="' + NOTES_MAX + '" placeholder="Write a few words, or tap the microphone on your keyboard to speak.">' + esc(e.notes || '') + '</textarea>';
+    }
+  };
+  var NOTES_MAX = 2000;
+  function stepLink(href, iconHtml, label) {
+    return '<div class="step-tools centered"><button class="link" data-go="' + href + '">' + iconHtml + label + '</button></div>';
   }
   function topbarTitle(title) {
     return '<div class="topbar"><button class="icon-btn nav" data-go="#/" aria-label="Back">' + icon('left') + '</button><span class="title-sm">' + title + '</span><span></span></div>';
@@ -633,23 +678,22 @@
 
   function refreshStep() { keepScroll(function () { renderStep($app.dataset.day, $app.dataset.step); }); }
   function refreshSettings() { keepScroll(renderSettings); }
+  // For work that finishes later (a request to Google): redraw Settings only if you're still on it.
+  function refreshSettingsIfOpen() { if (onSettings()) refreshSettings(); }
 
   function addGoalInline() {
     var el = document.getElementById('new-goal'), label = el && el.value.trim();
     if (!label) { if (el) el.focus(); return; }
-    config.goals.push({ id: 'g' + Date.now().toString(36), label: label });
+    config.goals.push(newGoal(label));
     saveConfig(); refreshStep();
   }
 
   // ---------------- SKILLS (reference + mark as used) ----------------
   function renderSkills(d) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today()) d = today();
-    var e = entries[d] || { skills: [] }, used = (e.skills || []).length, html = '';
+    if (!isDay(d) || d > today()) d = today();
+    var e = viewEntry(d), used = e.skills.length, html = '';
     html += '<div class="topbar"><button class="icon-btn nav" data-action="back" aria-label="Back">' + icon('left') + '</button>' +
-      '<div class="center"><button class="icon-btn plain" data-action="skills-day" data-n="-1" aria-label="Previous day">' + icon('left') + '</button>' +
-      '<span class="date">' + esc(dayLabel(d)) + '</span>' +
-      '<button class="icon-btn plain" data-action="skills-day" data-n="1" aria-label="Next day"' + (d >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>' +
-      '<span class="step-count">' + used + ' used</span></div>';
+      dayNav(d, 'skills-day') + '<span class="step-count">' + used + ' used</span></div>';
     html += head('Skills', 'Your DBT skills from the card. Tap one to mark it as used ' + (d === today() ? 'today' : 'on ' + esc(R.pretty(d))) + '.');
     html += '<div class="jump" role="navigation" aria-label="Skill modules">' + R.MODULES.map(function (m) {
       return '<button class="jump-btn" data-action="jump" data-m="' + m.id + '">' + moduleTile(m.id) + esc(m.short) + '</button>';
@@ -657,12 +701,12 @@
     html += '<div class="modules">';
     R.MODULES.forEach(function (m) {
       var skills = R.SKILLS.filter(function (s) { return s.m === m.id; });
-      var count = skills.filter(function (s) { return (e.skills || []).indexOf(s.n) >= 0; }).length;
+      var count = skills.filter(function (s) { return e.skills.indexOf(s.n) >= 0; }).length;
       html += '<section class="card module-card" id="m-' + m.id + '" style="--m:var(--m-' + m.id + ')">' +
         '<div class="module-head">' + moduleTile(m.id) + '<span class="txt"><span class="headline">' + esc(m.label) + '</span><p class="caption">' + esc(m.desc) + '</p></span>' +
         '<span class="m-count' + (count ? ' on' : '') + '">' + count + '/' + skills.length + '</span></div>';
       skills.forEach(function (s) {
-        var on = (e.skills || []).indexOf(s.n) >= 0;
+        var on = e.skills.indexOf(s.n) >= 0;
         html += '<button class="skill-row ' + (on ? 'on' : '') + '" data-action="ref-skill" data-n="' + s.n + '" aria-pressed="' + on + '">' +
           '<span class="txt"><span class="headline">' + esc(s.label) + '</span><p class="caption">' + esc(s.desc || '') + '</p></span>' +
           '<span class="check">' + icon('check') + '</span></button>';
@@ -713,7 +757,7 @@
     return entries[t] && entries[t].done ? t : R.addDays(t, -1);
   }
   function renderReport(end) {
-    if (!end || !/^\d{4}-\d{2}-\d{2}$/.test(end)) end = defaultEnd();
+    if (!isDay(end)) end = defaultEnd();
     var start = R.addDays(end, -6), html = '';
     html += topbarTitle('Weekly card');
     html += head('Weekly card', 'This is what your therapist will see.');
@@ -755,18 +799,8 @@
     else if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Copied'); });
   }
 
-  // ---------------- SETTINGS ----------------
-  var setupCode = null;
-  function prefetchCode() {
-    if (setupCode) return;
-    fetch('apps-script/Code.gs').then(function (r) { return r.text(); }).then(function (t) { setupCode = t; }).catch(function () {});
-  }
   // ---------------- reminders (push notifications) ----------------
   var PUSH_HOURS = [8, 10, 12, 14, 16, 18, 20, 21, 22];
-  function shortHour(h) { return (h % 12 || 12) + (h < 12 ? ' AM' : ' PM'); }
-  function isStandalone() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
-  function pushSupported() { return !!(navigator.serviceWorker && window.PushManager && window.Notification); }
-
   function renderReminders() {
     var c = config, h = '<p class="section-label">Reminders</p><div class="card pad">';
     if (isIOSDevice && !isStandalone()) {
@@ -798,14 +832,14 @@
   // The VAPID key pair identifies this app to Apple/Google's push service. The private half goes
   // only to your own Google helper, which signs each reminder with it.
   function vapidKeys() {
-    var saved = load('dc.vapid', null);
+    var saved = load(KEY_VAPID, null);
     if (saved) return Promise.resolve(saved);
     var subtle = window.crypto.subtle;
     return subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']).then(function (kp) {
       return Promise.all([subtle.exportKey('jwk', kp.privateKey), subtle.exportKey('raw', kp.publicKey)]);
     }).then(function (k) {
       var keys = { publicKey: b64url(new Uint8Array(k[1])), d: k[0].d };
-      store('dc.vapid', keys);
+      store(KEY_VAPID, keys);
       return keys;
     });
   }
@@ -821,25 +855,26 @@
         .then(function () { return pm.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(keys.publicKey) }); })
         .then(function (sub) {
           config.pushOn = true;
-          store('dc.pushEndpoint', sub.toJSON().endpoint);
+          store(KEY_PUSH_ENDPOINT, sub.toJSON().endpoint);
           return api('push-subscribe', { push: { subscription: sub.toJSON(), vapid: keys } });
         });
     }).then(function () {
-      saveConfig(false); renderSettings(); toast('Reminders are on');
+      saveConfig(false); refreshSettingsIfOpen(); toast('Reminders are on');
     }).catch(function (err) {
-      config.pushOn = false; saveConfig(false); renderSettings();
+      config.pushOn = false; saveConfig(false); refreshSettingsIfOpen();
       if (err && err.title) helperFailed(err); else toast(err && err.message ? err.message : 'Couldn’t turn on reminders');
     });
   }
 
   function disablePush() {
-    config.pushOn = false; saveConfig(false); renderSettings();
-    api('push-unsubscribe', { endpoint: load('dc.pushEndpoint', null) }).catch(function () {});
+    config.pushOn = false; saveConfig(false); refreshSettings();
+    api('push-unsubscribe', { endpoint: load(KEY_PUSH_ENDPOINT, null) }).catch(function () {});
     navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
       .then(function (sub) { return sub && sub.unsubscribe(); }).catch(function () {});
     toast('Reminders are off');
   }
 
+  // ---------------- SETTINGS ----------------
   function field(label, input) { return '<label class="field"><span>' + label + '</span>' + input + '</label>'; }
   function toggle(label, key, on) { return '<label class="toggle"><span>' + label + '</span><input type="checkbox" data-cfg="' + key + '"' + (on ? ' checked' : '') + '></label>'; }
   function select(key, value, opts) {
@@ -858,56 +893,56 @@
       '<button class="btn secondary sm" data-action="confirm-email">This address is right</button>';
   }
   function syncStatus() {
-    var problem = syncProblem(), h = '', f = syncState.fail;
-    if (f && f.err) h += errorBox(f.err, config.scriptUrl);
-    else if (problem) h += '<p class="caption warn" style="margin-top:12px">' + esc(problem) + '</p>';
-    else if (syncState.ok) h += '<p class="caption" style="margin-top:12px">Last synced ' + ago(syncState.ok) + '.' +
+    var problem = syncProblem(), err = shownError();
+    if (err) return errorBox(err, config.scriptUrl);
+    if (problem) return '<p class="caption warn" style="margin-top:12px">' + esc(problem) + '</p>';
+    if (syncState.ok) return '<p class="caption" style="margin-top:12px">Last synced ' + ago(syncState.ok) + '.' +
       (syncState.lastSent ? ' Last sent to your therapist ' + esc(R.pretty(syncState.lastSent)) + '.' : '') + '</p>';
-    return h;
+    return '';
   }
 
   function renderSettings() {
     prefetchCode();
-    var c = config, connected = !!c.scriptUrl, html = '';
-    html += topbarTitle('Settings');
-    html += head('Settings', 'Changes save automatically.');
-
-    // Goals
-    html += '<p class="section-label">Goals</p><div class="card pad">' +
+    paint(topbarTitle('Settings') + head('Settings', 'Changes save automatically.') +
+      settingsGoals() + renderReminders() + settingsPeople() + settingsAutoEmail() + settingsAppearance() + settingsBackup() +
+      legal('Your entries are stored on this device' + (config.scriptUrl ? ' and in your Google account' : '') + '.'));
+  }
+  function settingsGoals() {
+    var h = '<p class="section-label">Goals</p><div class="card pad">' +
       '<p class="body-2" style="margin-bottom:16px">Each day you’ll rate the urge from 1 to 5 and whether you did it.</p><div id="goals">';
-    c.goals.forEach(function (g, i) {
-      html += '<div class="goal-row"><input type="text" data-goal="' + i + '" value="' + esc(g.label) + '" placeholder="Goal name" aria-label="Goal ' + (i + 1) + '">' +
+    config.goals.forEach(function (g, i) {
+      h += '<div class="goal-row"><input type="text" data-goal="' + i + '" value="' + esc(g.label) + '" placeholder="Goal name" aria-label="Goal ' + (i + 1) + '">' +
         '<button class="icon-btn" data-action="del-goal" data-i="' + i + '" aria-label="Remove ' + esc(g.label) + '">' + icon('minus') + '</button></div>';
     });
-    html += '</div><button class="link" style="margin-top:' + (c.goals.length ? 8 : 0) + 'px" data-action="add-goal">' + icon('plus') + 'Add goal</button></div>';
-
-    html += renderReminders();
-
-    // You & therapist
-    html += '<p class="section-label">You and your therapist</p><div class="card pad">' +
+    return h + '</div><button class="link" style="margin-top:' + (config.goals.length ? 8 : 0) + 'px" data-action="add-goal">' + icon('plus') + 'Add goal</button></div>';
+  }
+  function settingsPeople() {
+    var c = config;
+    return '<p class="section-label">You and your therapist</p><div class="card pad">' +
       field('Your first name', '<input type="text" data-cfg="name" value="' + esc(c.name) + '" autocomplete="given-name" placeholder="Shown on your card">') +
       field('Therapist’s name', '<input type="text" data-cfg="therapistName" value="' + esc(c.therapistName) + '" placeholder="e.g. Dr. Lee">') +
       field('Therapist’s email', '<input type="email" data-cfg="therapistEmail" value="' + esc(c.therapistEmail) + '" autocomplete="off" autocapitalize="off" placeholder="name@example.com">') +
       '<div id="email-check">' + emailCheck() + '</div>' +
       field('Session day', select('sessionDay', c.sessionDay, [['', 'Choose a day']].concat(DAYS_FULL.map(function (n, i) { return [i, n]; })))) +
       '</div>';
-
-    // Auto-email
-    html += '<p class="section-label">Auto-email</p><div class="card pad">' +
-      '<p class="status ' + (connected && !(syncState.fail && (syncState.fail.err || syncState.fail.msg)) ? 'on' : '') + '">' +
-      (connected ? (syncState.fail && (syncState.fail.err || syncState.fail.msg) ? 'Connected, but not working right now' : 'Connected to your Google account') : 'Not set up') + '</p>' + (connected ? syncStatus() : '');
+  }
+  function settingsAutoEmail() {
+    var c = config, connected = !!c.scriptUrl, broken = connected && !!shownError();
+    var h = '<p class="section-label">Auto-email</p><div class="card pad">' +
+      '<p class="status ' + (connected && !broken ? 'on' : '') + '">' +
+      (!connected ? 'Not set up' : broken ? 'Connected, but not working right now' : 'Connected to your Google account') + '</p>';
     if (connected) {
-      html += '<div class="divider"></div>' +
+      h += syncStatus() + '<div class="divider"></div>' +
         toggle('Send my card before each session', 'autoSend', c.autoSend) +
         field('When', select('sendWhen', c.sendWhen, [['eve', 'The night before'], ['morn', 'The morning of']])) +
         toggle('Send me a copy', 'ccMe', c.ccMe !== false) +
-        field('Daily reminder if I haven’t filled it out', select('remindHour', c.remindHour, [['', 'Off']].concat([18, 19, 20, 21, 22].map(function (h) { return [h, hourLabel(h)]; })))) +
+        field('Daily reminder if I haven’t filled it out', select('remindHour', c.remindHour, [['', 'Off']].concat([18, 19, 20, 21, 22].map(function (hr) { return [hr, hourLabel(hr)]; })))) +
         '<p class="caption" style="margin-top:16px">' + esc(autoSummary()) + (c.sendWhen !== 'morn' ? ' (11 PM at the latest)' : '') + '.</p>' +
         '<div class="divider"></div>' +
         '<button class="btn secondary sm" data-action="test">' + icon('mail') + 'Send a test to myself</button>' +
-        '<details style="margin-top:12px"><summary>Connection</summary>' + field('Google Apps Script URL', '<input type="url" data-cfg="scriptUrl" value="' + esc(c.scriptUrl) + '">') + '</details>';
+        '<details style="margin-top:12px"><summary>Connection</summary>' + field('Google Apps Script URL', '<input type="url" id="script-url-edit" value="' + esc(c.scriptUrl) + '" autocapitalize="off">') + '</details>';
     } else {
-      html += '<p class="body-2" style="margin-top:12px">Emails your card to your therapist before each session. It’s free and runs in your own Google account. Setup takes about five minutes and is easiest on a computer.</p>' +
+      h += '<p class="body-2" style="margin-top:12px">Emails your card to your therapist before each session. It’s free and runs in your own Google account. Setup takes about five minutes and is easiest on a computer.</p>' +
         '<ol class="steps">' +
         '<li>Copy the setup code below.</li>' +
         '<li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>, start a <b>New project</b>, replace everything with the code, and <b>Save</b>.</li>' +
@@ -920,27 +955,115 @@
         '<div id="connect-error" hidden></div>' +
         '<div style="margin-top:12px"><button class="btn sm" data-action="connect">Connect</button></div>';
     }
-    html += '</div>';
-
-    // Appearance
-    html += '<p class="section-label">Appearance</p><div class="card pad">' +
-      toggle('Skeuomorphic look', 'skeuo', !!c.skeuo) +
+    return h + '</div>';
+  }
+  function settingsAppearance() {
+    return '<p class="section-label">Appearance</p><div class="card pad">' +
+      toggle('Skeuomorphic look', 'skeuo', !!config.skeuo) +
       '<p class="caption" style="margin-top:12px">A leather-bound diary: stitched leather, lined paper, glossy buttons and a flip-clock streak. It has its own app icon too. iPhone only picks up an icon when the app is added to the Home Screen, and Safari keeps its own settings, so: open the app in Safari, turn this on there, then Share → Add to Home Screen. Removing the old one erases what’s saved in it, so tap <b>Download a backup</b> first (or have auto-email connected, which restores your days when you connect).</p></div>';
-
-    // Backup
-    html += '<p class="section-label">Backup</p><div class="card list">' +
+  }
+  function settingsBackup() {
+    return '<p class="section-label">Backup</p><div class="card list">' +
       '<button class="list-item" data-action="export"><span class="tile">' + icon('download') + '</span><span class="txt"><span class="headline">Download a backup</span></span></button>' +
       '<button class="list-item" data-action="import"><span class="tile">' + icon('restore') + '</span><span class="txt"><span class="headline">Restore from a file</span></span></button>' +
-      (connected ? '<button class="list-item" data-action="pull"><span class="tile">' + icon('restore') + '</span><span class="txt"><span class="headline">Restore from Google</span></span></button>' : '') +
+      (config.scriptUrl ? '<button class="list-item" data-action="pull"><span class="tile">' + icon('restore') + '</span><span class="txt"><span class="headline">Restore from Google</span></span></button>' : '') +
       '</div><input type="file" id="import-file" accept="application/json,.json" hidden>';
+  }
 
-    html += legal('Your entries are stored on this device' + (connected ? ' and in your Google account' : '') + '.');
+  // ---------------- backup and the Google helper connection ----------------
+  // Newer wins, day by day (each entry carries the time it was last changed).
+  function mergeEntries(incoming) {
+    Object.keys(incoming || {}).forEach(function (d) {
+      var cur = entries[d], inc = incoming[d];
+      if (isDay(d) && inc && (!cur || (inc.updated || 0) > (cur.updated || 0))) entries[d] = inc;
+    });
+    saveEntries();
+  }
+  // Settings from a backup or the helper replace this device's, except what belongs to the device itself.
+  function adoptConfig(incoming) {
+    var keep = {};
+    DEVICE_KEYS.forEach(function (k) { keep[k] = config[k]; });
+    config = normalizeConfig(Object.assign(defaultConfig(), incoming, keep));
+    delete config.tz; delete config.appUrl; // added by the helper, not settings
+  }
+  function restoreFile(text) {
+    var data = JSON.parse(text);
+    if (!data || typeof data.entries !== 'object') throw new Error('not a backup');
+    mergeEntries(data.entries);
+    if (data.config && confirm('Also restore your settings?')) {
+      var url = data.config.scriptUrl;
+      adoptConfig(data.config);
+      // The connection is restored only on request, and only to a real Apps Script address: a backup file
+      // must not be able to send your diary somewhere else.
+      if (validScriptUrl(url) && url !== config.scriptUrl && confirm('Also connect to the Google helper in this backup?\n' + url)) {
+        config.scriptUrl = url;
+        if (data.config.secret) config.secret = data.config.secret;
+      }
+      saveConfig();
+    }
+    Object.keys(entries).forEach(function (d) { dirty[d] = 1; }); store(KEY_DIRTY, dirty); scheduleSync();
+  }
 
-    paint(html);
+  var setupCode = null;
+  function prefetchCode() {
+    if (setupCode) return;
+    fetch('apps-script/Code.gs').then(function (r) { return r.text(); }).then(function (t) { setupCode = t; }).catch(function () {});
+  }
+
+  function copyCode() {
+    if (setupCode && navigator.clipboard) {
+      navigator.clipboard.writeText(setupCode).then(function () { toast('Copied. Paste it into script.google.com'); },
+        function () { window.open('apps-script/Code.gs', '_blank'); });
+    } else {
+      window.open('apps-script/Code.gs', '_blank');
+    }
+  }
+
+  function connectError(e, url) {
+    var el = document.getElementById('connect-error');
+    if (!el) return;
+    el.innerHTML = !e ? '' : typeof e === 'string' ? errorBox({ title: 'That address won’t work', steps: [e] }) : errorBox(e, url);
+    el.hidden = !e;
+  }
+  // Why an address won't work as the helper's, in words that say how to get the right one ('' if it's fine).
+  function urlProblem(url) {
+    if (!url) return 'Paste the Web app URL first. You get it after Deploy → New deployment.';
+    if (!/^https:\/\/script\.google\.com\//.test(url)) return 'That isn’t an Apps Script address. It should start with https://script.google.com/macros/s/';
+    if (/\/home\/|\/edit|\/d\//.test(url)) return 'That’s the address of the code editor, not the Web app. In Apps Script, choose Deploy → Manage deployments and copy the Web app URL (it ends in /exec).';
+    if (/\/dev\/?$/.test(url)) return 'That’s the test address (ending in /dev), which only works while you’re signed in. Use the Web app URL ending in /exec from Deploy → Manage deployments.';
+    if (!validScriptUrl(url)) return 'That address isn’t complete. Copy the whole Web app URL; it ends in /exec.';
+    return '';
+  }
+  function connect() {
+    var url = (document.getElementById('script-url').value || '').trim();
+    var bad = urlProblem(url);
+    if (bad) return connectError(bad);
+    config.scriptUrl = url;
+    connectError('');
+    toast('Connecting…');
+    // Bring back what the helper already has (e.g. after re-adding the app to the Home Screen): your days, and
+    // your settings as you last saved them, including choices like turning automatic sending off. Then a test email.
+    var restored = 0;
+    api('pull').then(function (j) {
+      var before = Object.keys(entries).length;
+      mergeEntries(j.entries);
+      restored = Object.keys(entries).length - before;
+      if (j.config && Object.keys(j.config).length) adoptConfig(j.config);
+      return api('test', { entries: entries });
+    }).then(function (j) {
+      dirty = {}; store(KEY_DIRTY, dirty);
+      saveConfig(false); refreshSettingsIfOpen();
+      toast('Connected. Test sent to ' + j.sentTo + (restored ? '. Brought back ' + restored + ' day' + (restored === 1 ? '' : 's') + ' from your Google backup.' : ''));
+    }).catch(function (err) {
+      config.scriptUrl = '';
+      toast('Couldn’t connect');
+      connectError(errData(err), url);
+    });
   }
 
   // ---------------- events ----------------
-  // What each button does. `d` and `step` are the day and check-in step on screen.
+  // What each button does. `d` and `step` are the day and step of the last check-in or Skills page drawn
+  // (only meaningful for buttons on those pages).
   var ACTIONS = {
     'set': function (el, d) {
       var e = entry(d), v = el.dataset.v, val = v === 'yes' ? true : v === 'no' ? false : +v;
@@ -994,13 +1117,13 @@
     'print': function (el) { printReport(el.dataset.start, el.dataset.end); },
     'share': function (el) { shareReport(el.dataset.start, el.dataset.end); },
     'add-goal': function () {
-      config.goals.push({ id: 'g' + Date.now().toString(36), label: '' });
-      saveConfig(); renderSettings();
+      config.goals.push(newGoal(''));
+      saveConfig(); refreshSettings();
       var inputs = document.querySelectorAll('[data-goal]'); inputs[inputs.length - 1].focus();
     },
     'del-goal': function (el) {
       var i = +el.dataset.i, gl = config.goals[i];
-      if (!gl.label || confirm('Remove “' + gl.label + '”? Past entries keep their data.')) { config.goals.splice(i, 1); saveConfig(); renderSettings(); }
+      if (!gl.label || confirm('Remove “' + gl.label + '”? Past entries keep their data.')) { config.goals.splice(i, 1); saveConfig(); refreshSettings(); }
     },
     'confirm-email': function () { config.emailConfirmed = config.therapistEmail; saveConfig(); refreshSettings(); toast('Address confirmed'); },
     'push-toggle': function () { if (config.pushOn) disablePush(); else enablePush(); },
@@ -1012,7 +1135,7 @@
     },
     'push-test': function () {
       toast('Sending…');
-      api('push-test', { endpoint: load('dc.pushEndpoint', null) }).then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(helperFailed);
+      api('push-test', { endpoint: load(KEY_PUSH_ENDPOINT, null) }).then(function () { toast('Sent. It can take a few seconds to arrive.'); }).catch(helperFailed);
     },
     'apply-update': function () { applyUpdate(); },
     'copy-code': function () { copyCode(); },
@@ -1033,14 +1156,14 @@
     'import': function () { document.getElementById('import-file').click(); },
     'pull': function () {
       if (!confirm('Merge your Google backup into this device?')) return;
-      api('pull').then(function (j) { mergeEntries(j.entries || {}); toast('Restored'); }).catch(helperFailed);
+      api('pull').then(function (j) { mergeEntries(j.entries); toast('Restored'); }).catch(helperFailed);
     }
   };
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-go],[data-action]');
     if (!el || el.disabled) return;
     if (el.dataset.go) {
-      if (el.dataset.go.indexOf('#/skills') === 0) returnTo = location.hash || '#/';
+      if (el.dataset.go.indexOf('#/skills') === 0 && location.hash.indexOf('#/skills') !== 0) returnTo = location.hash || '#/';
       return go(el.dataset.go);
     }
     var act = ACTIONS[el.dataset.action];
@@ -1063,38 +1186,25 @@
     if (target) { ev.preventDefault(); target.click(); }
   });
 
-  function mergeEntries(incoming) {
-    Object.keys(incoming).forEach(function (d) {
-      var cur = entries[d], inc = incoming[d];
-      if (!cur || (inc.updated || 0) > (cur.updated || 0)) entries[d] = inc;
-    });
-    saveEntries();
-  }
-
   document.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.id === 'import-file' && el.files && el.files[0]) {
       var fr = new FileReader();
       fr.onload = function () {
-        try {
-          var data = JSON.parse(fr.result);
-          if (!data.entries) throw new Error();
-          mergeEntries(data.entries);
-          if (data.config && confirm('Also restore your settings?')) {
-            var sec = config.secret; config = data.config; config.secret = config.secret || sec; normalizeConfig(config);
-            if (!load('dc.pushEndpoint', null)) config.pushOn = false; // reminders are set up per device
-            saveConfig();
-          }
-          Object.keys(entries).forEach(function (d) { dirty[d] = 1; }); store(KEY_DIRTY, dirty); scheduleSync();
-          toast('Backup restored'); renderSettings();
-        } catch (e) { toast('That file doesn’t look like a backup'); }
+        try { restoreFile(fr.result); } catch (e) { toast('That file doesn’t look like a backup'); return; }
+        toast('Backup restored'); refreshSettings();
       };
       fr.readAsText(el.files[0]);
       return;
     }
     if (el.dataset.cfg && (el.tagName === 'SELECT' || el.type === 'checkbox')) {
       config[el.dataset.cfg] = el.type === 'checkbox' ? el.checked : el.value;
-      saveConfig(); renderSettings();
+      saveConfig(); refreshSettings();
+    } else if (el.id === 'script-url-edit') {
+      // Changing the helper's address: only a complete, real one is saved, so nothing goes to a half-typed URL.
+      var url = el.value.trim(), bad = urlProblem(url);
+      if (bad) { toast(bad); el.value = config.scriptUrl; return; }
+      if (url !== config.scriptUrl) { config.scriptUrl = url; saveConfig(); toast('Saved'); }
     } else if (el.tagName === 'INPUT' && (el.dataset.goal !== undefined || el.dataset.cfg)) {
       // Text boxes already saved on every keystroke; this fires once on leaving a changed box, to say so.
       toast('Saved', 1500);
@@ -1109,57 +1219,6 @@
       if (chk) chk.innerHTML = emailCheck();
     }
   });
-
-  function copyCode() {
-    if (setupCode && navigator.clipboard) {
-      navigator.clipboard.writeText(setupCode).then(function () { toast('Copied. Paste it into script.google.com'); },
-        function () { window.open('apps-script/Code.gs', '_blank'); });
-    } else {
-      window.open('apps-script/Code.gs', '_blank');
-    }
-  }
-
-  function connectError(e, url) {
-    var el = document.getElementById('connect-error');
-    if (!el) return;
-    el.innerHTML = !e ? '' : typeof e === 'string' ? errorBox({ title: 'That address won’t work', steps: [e] }) : errorBox(e, url);
-    el.hidden = !e;
-  }
-  function connect() {
-    var url = (document.getElementById('script-url').value || '').trim();
-    var bad = !url ? 'Paste the Web app URL first. You get it after Deploy → New deployment.' :
-      !/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url) ? 'That isn’t an Apps Script address. It should start with https://script.google.com/macros/s/' :
-      /\/home\/|\/edit|\/d\//.test(url) ? 'That’s the address of the code editor, not the Web app. In Apps Script, choose Deploy → Manage deployments and copy the Web app URL (it ends in /exec).' :
-      /\/dev\/?$/.test(url) ? 'That’s the test address (ending in /dev), which only works while you’re signed in. Use the Web app URL ending in /exec from Deploy → Manage deployments.' : '';
-    if (bad) return connectError(bad);
-    config.scriptUrl = url;
-    connectError('');
-    toast('Connecting…');
-    // Bring back anything the helper already has (entries, and settings this device is missing, e.g. after
-    // re-adding the app to the Home Screen), then send a test email.
-    var restored = 0;
-    api('pull').then(function (j) {
-      var before = Object.keys(entries).length;
-      mergeEntries(j.entries || {});
-      restored = Object.keys(entries).length - before;
-      var sc = j.config || {};
-      Object.keys(sc).forEach(function (k) {
-        if (k === 'tz' || k === 'appUrl' || k === 'pushOn') return;
-        var mine = config[k];
-        if (mine === undefined || mine === null || mine === '' || (Array.isArray(mine) && !mine.length)) config[k] = sc[k];
-      });
-      normalizeConfig(config);
-      return api('test', { entries: entries });
-    }).then(function (j) {
-      dirty = {}; store(KEY_DIRTY, dirty);
-      saveConfig(false); renderSettings();
-      toast('Connected. Test sent to ' + j.sentTo + (restored ? '. Brought back ' + restored + ' day' + (restored === 1 ? '' : 's') + ' from your Google backup.' : ''));
-    }).catch(function (err) {
-      config.scriptUrl = '';
-      toast('Couldn’t connect');
-      connectError(errData(err), url);
-    });
-  }
 
   // ---------------- boot ----------------
   var waitingWorker = null, updating = false;
@@ -1177,12 +1236,12 @@
     var el = document.getElementById('update');
     el.querySelector('.headline').textContent = 'Updating…';
     el.querySelector('button').disabled = true;
-    store('dc.justUpdated', true);
+    store(KEY_JUST_UPDATED, true);
     if (waitingWorker) waitingWorker.postMessage('skip-waiting');
     setTimeout(function () { location.reload(); }, 2500); // fallback if the switch is slow
   }
-  if (load('dc.justUpdated', false)) {
-    try { localStorage.removeItem('dc.justUpdated'); } catch (e) { /* ignore */ }
+  if (load(KEY_JUST_UPDATED, false)) {
+    try { localStorage.removeItem(KEY_JUST_UPDATED); } catch (e) { /* ignore */ }
     setTimeout(function () { toast('Updated. ' + WHATS_NEW, 5000); }, 300);
   }
   if (navigator.serviceWorker && location.protocol !== 'file:') {

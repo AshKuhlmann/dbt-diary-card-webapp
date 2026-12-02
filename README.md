@@ -29,7 +29,7 @@ A simple, friendly web app for filling out the DBT/ACT skills diary card on your
 2. Choose **File → Add to Dock** (macOS Sonoma or later). It then opens in its own window, like a Mac app.
    - In Chrome, use the install icon in the address bar instead.
 
-On a big screen you get a sidebar, two-column layouts, and keyboard shortcuts in the check-in: **→** or **Return** for next, **←** for back, **Esc** to close. The Mac keeps its own entries, separate from your iPhone. To copy entries across, use **Settings → Download a backup** on one device and **Restore from a file** on the other. Reminders work on the Mac in Safari, with or without adding it to the Dock.
+On a big screen you get a sidebar, two-column layouts, and keyboard shortcuts in the check-in: **→** or **Return** for next, **←** for back, **Esc** to close. The Mac keeps its own entries, separate from your iPhone, and can't share your phone's Google helper. To copy entries across, use **Settings → Download a backup** on one device and **Restore from a file** on the other. Reminders work on the Mac in Safari, with or without adding it to the Dock.
 
 ## Turn on auto-email (one time, ~5 minutes, easiest on a computer)
 
@@ -41,7 +41,18 @@ On a big screen you get a sidebar, two-column layouts, and keyboard shortcuts in
 5. In the app's Settings, paste the URL and tap **Connect**. You'll get a test email.
 6. Fill in your therapist's email and session day. Then choose when to send: the night before (once that day's card is saved, 11 PM at the latest), or the morning of at 7 AM. Automatic emails only go out after you tap **This address is right** under your therapist's email.
 
-The script checks once an hour and sends the card for the 7 days before your session. It also BCCs you a copy (you can turn this off).
+The script checks once an hour and sends the card for the 7 days before your session. It also BCCs you a copy (you can turn this off). A card you send by hand from **Weekly card** isn't sent again automatically.
+
+One helper belongs to one copy of the app. Your iPhone's Home Screen app, Safari, and your Mac each count as a separate copy, so connect the one you use every day.
+
+### If something goes wrong
+
+The app explains each problem under **Settings → Auto-email**, with the steps to fix it. The most common ones:
+
+- **"Linked to an earlier copy of the app"**: this happens after removing the app from the Home Screen. In Apps Script, paste the latest setup code and **Save**, choose `resetConnection` in the menu next to **▶ Run**, and press **Run**. Within 15 minutes, tap **Connect** in the app. Your backed-up days and settings come back.
+- **"Google needs your permission again"**: choose `authorize` next to **▶ Run** and press **Run**, then allow access.
+- **"Couldn't reach your Google helper"**: tap **Check my helper**. If you see a Google sign-in page, set *Who has access* to **Anyone** under **Deploy → Manage deployments**.
+- After pasting new setup code, publish it: **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. The URL stays the same.
 
 ## Turn on reminder notifications
 
@@ -57,7 +68,7 @@ On your iPhone, open **Shortcuts → Automation → + → Time of Day** (e.g. 9 
 
 ## Development
 
-Plain HTML, CSS and JS. The app has no build step.
+Plain HTML, CSS and JS, with no framework or bundler. The only build step generates the Apps Script file and stamps the cache version (below).
 
 - `report.js` holds the shared skill list, descriptions, and the card builder. The app and the email script both use it.
 - `apps-script/server.gs` is the email and notification helper.

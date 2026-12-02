@@ -224,3 +224,55 @@ Deno.test('push: turning reminders off stops them; expired subscriptions are cle
   assert(!s.props.has('push'), 'a gone subscription is removed');
   assertEquals(s.post({ action: 'push-test', secret: 'A' }).error, 'Turn on reminders first.');
 });
+
+Deno.test('resetConnection lets a new device take over, but only for a short window', () => {
+  const s = bootServer();
+  s.post({ action: 'sync', secret: 'old', config, entries: { '2026-11-28': entry } });
+  assertEquals(s.post({ action: 'pull', secret: 'new' }).ok, false, 'locked to the first device');
+
+  s.resetConnection();
+  assertEquals(s.post({ action: 'sync', secret: 'stranger' }).ok, true, 'the first device after a reset takes over');
+  assertEquals(s.post({ action: 'pull', secret: 'old' }).ok, false, 'and locks it again');
+
+  s.resetConnection();
+  s.props.set('claimUntil', String(Date.now() - 1)); // the window has passed
+  assertEquals(s.post({ action: 'pull', secret: 'late' }).ok, false, 'nobody can claim a used helper after the window');
+});
+
+Deno.test('a card sent by hand is not sent again automatically, and clears an old error', () => {
+  const s = bootServer({ date: '2026-11-29', hour: 15 }); // Sunday; session Monday
+  s.props.set('sendError', '2026-11-22: quota');
+  s.post({ action: 'send', secret: 'A', config, start: '2026-11-23', end: '2026-11-29', entries: { '2026-11-29': entry } });
+  assert(!s.props.has('sendError'));
+  s.clock.hour = 23; s.hourly();
+  assertEquals(s.sent.length, 1, 'only the manual send went out');
+});
+
+Deno.test('night before: a missed 11 PM run still sends before 7 AM on session day', () => {
+  const s = bootServer({ date: '2026-11-30', hour: 3 }); // Monday, the session day
+  s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-28': entry } });
+  s.hourly(); s.clock.hour = 5; s.hourly();
+  assertEquals(s.sent.length, 1, 'once');
+  assertStringIncludes(s.sent[0].subject, 'Nov 23 to Nov 29');
+  s.clock.hour = 8; s.hourly();
+  assertEquals(s.sent.length, 1, 'no catch-up after 7 AM');
+});
+
+Deno.test('one oversized day is skipped and reported; the rest are still backed up', () => {
+  const s = bootServer();
+  const huge = { ...entry, notes: 'x'.repeat(10000) };
+  const r = s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-27': huge, '2026-11-28': entry } });
+  assertEquals(r.ok, true);
+  assertEquals(r.tooBig, ['2026-11-27']);
+  assert(s.props.has('e:2026-11-28'));
+});
+
+Deno.test('a push that throws does not stop the reminder email', () => {
+  const s = bootServer({ date: '2026-11-29', hour: 18 });
+  const cfg = { ...config, autoSend: false, pushOn: true, pushHours: [18], remindHour: '18', appUrl: 'http://localhost:8000/' };
+  s.post({ action: 'sync', secret: 'A', config: cfg });
+  s.post({ action: 'push-subscribe', secret: 'A', config: cfg, push: { subscription: { endpoint: 'https://push.example/1' }, vapid: { d: '!!not-a-key', publicKey: 'k' } } });
+  s.hourly();
+  assertEquals(s.sent.length, 1, 'the email reminder still went out');
+  assertStringIncludes(s.sent[0].subject, 'check-in');
+});
