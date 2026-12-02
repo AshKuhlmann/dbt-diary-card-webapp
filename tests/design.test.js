@@ -1,6 +1,6 @@
 // Guardrails that keep the app consistent, simple and shippable as it changes.
 import { assert, assertEquals } from 'jsr:@std/assert@1';
-import { read } from './helpers.js';
+import { read, runHeadScript } from './helpers.js';
 
 const css = read('styles.css');
 const app = read('app.js');
@@ -113,4 +113,37 @@ Deno.test('license: AGPL-3.0 text present and every source file keeps its notice
   for (const f of ['app.js', 'report.js', 'sw.js', 'styles.css', 'index.html', 'apps-script/server.gs', 'scripts/build.js']) {
     assert(read(f).includes('SPDX-License-Identifier: AGPL-3.0-or-later'), f + ' is missing its license notice');
   }
+});
+
+Deno.test('print layout hides chrome (including desktop sidebar and update banner) and resets body grid', () => {
+  const printBlock = css.match(/@media print\s*\{([\s\S]*?)\n\}/);
+  assert(printBlock, '@media print block exists');
+  const body = printBlock[1];
+  for (const sel of ['#app', '#side', '#update', '#toast', '.bar']) {
+    assert(body.includes(sel), `@media print must hide ${sel}`);
+  }
+  assert(/body\s*\{[^}]*display:\s*block/.test(body), '@media print resets desktop grid to block');
+});
+
+Deno.test('accessibility and contrast guardrails: no aria-live on <main>, readable dark-mode late days', () => {
+  assert(!/<main[^>]*aria-live/.test(html), '<main> must not use aria-live (causes full-page re-reads on every tap)');
+  const lateRule = css.match(/^\.cal-day\.done\.late\s*\{([^}]*)\}/m);
+  assert(lateRule, '.cal-day.done.late rule exists');
+  assert(!lateRule[1].includes('var(--accent-press)'), 'var(--accent-press) has low contrast on late days in dark mode');
+  assert(lateRule[1].includes('var(--ink)'), '.cal-day.done.late uses var(--ink) for contrast in both light and dark modes');
+});
+
+Deno.test('skeuomorphic Home Screen launch: manifest start_url, pre-paint theme-color, and respecting opt-out', () => {
+  const skeuoManifest = JSON.parse(read('manifest-skeuo.webmanifest'));
+  assertEquals(skeuoManifest.start_url, './?look=skeuo');
+
+  const fresh = runHeadScript({ search: '?look=skeuo' });
+  assertEquals(fresh.document.documentElement.getAttribute('data-theme'), 'skeuo');
+  assertEquals(JSON.parse(fresh.storage.get('dc.config')).skeuo, true);
+  const metas = [...fresh.document.querySelectorAll('meta[name="theme-color"]')];
+  assert(metas.every((m) => m.getAttribute('content') === '#9a6a3f' && m.getAttribute('data-default')), 'updates theme-color before first paint');
+
+  const optedOut = runHeadScript({ storage: { 'dc.config': JSON.stringify({ skeuo: false }) }, search: '?look=skeuo' });
+  assertEquals(optedOut.document.documentElement.getAttribute('data-theme'), null, 'does not override an explicit opt-out');
+  assertEquals(JSON.parse(optedOut.storage.get('dc.config')).skeuo, false);
 });

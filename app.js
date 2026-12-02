@@ -13,7 +13,7 @@
   'use strict';
   var R = DiaryReport;
   // Shown once after you tap "Update". Change this line with each release.
-  var WHATS_NEW = 'Automatic emails now wait for your last day’s card and only go to an address you’ve confirmed.';
+  var WHATS_NEW = 'Improved reliability, accessibility, dark-mode contrast, PDF printing, and added a Disconnect option in Settings.';
   var $app = document.getElementById('app');
 
   // ---------------- icons (one consistent line set) ----------------
@@ -131,12 +131,11 @@
     var d = new Date();
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function has(v) { return v !== undefined && v !== null && v !== ''; }
+  var esc = R.esc, has = R.has;
   function isDay(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); }
   // For drawing a day without creating it: only answering something should add a day to storage.
   function viewEntry(d) { return entries[d] ? entry(d) : { emotions: {}, goals: {}, skills: [], skillsRating: null, notes: '', done: false }; }
-  function newGoal(label) { return { id: 'g' + Date.now().toString(36), label: label }; }
+  function newGoal(label) { return { id: 'g' + randomId().slice(0, 8), label: label }; }
   function entry(d) {
     if (!entries[d]) entries[d] = { emotions: {}, goals: {}, skills: [], skillsRating: null, notes: '', done: false };
     var e = entries[d];
@@ -146,6 +145,7 @@
   function namedGoals() { return config.goals.filter(function (g) { return g.label && g.label.trim(); }); }
   function goalEntry(e, id) { if (!e.goals[id]) e.goals[id] = {}; return e.goals[id]; }
   function touch(d) {
+    if (!R.isFilled(entries[d])) { entries[d].done = false; delete entries[d].doneOn; }
     entries[d].updated = Date.now();
     saveEntries();
     dirty[d] = 1; store(KEY_DIRTY, dirty);
@@ -311,6 +311,9 @@
     if (syncBroken()) return 'Your card isn’t reaching Google. ' + f.err.title + '. Tap to see how to fix it.';
     if (f && Date.now() - f.since > 12 * 3600e3) return 'Your card hasn’t reached Google since ' + ago(f.since).replace(' ago', '') + ' ago. Check your connection, then open Settings.';
     if (syncState.sendError) return 'The automatic email didn’t send (' + syncState.sendError + '). It will try again.';
+    if (syncState.tooBig && syncState.tooBig.length) {
+      return 'Notes on ' + syncState.tooBig.map(R.prettyShort).join(', ') + ' were too long to back up to Google. Shorten them slightly so they sync.';
+    }
     return '';
   }
   // Sends the days changed since the last sync. A day edited while the request is on its way stays marked,
@@ -322,9 +325,12 @@
     var sent = {}, out = {};
     Object.keys(dirty).forEach(function (d) { if (entries[d]) { out[d] = entries[d]; sent[d] = entries[d].updated; } else delete dirty[d]; });
     syncing = api('sync', { entries: out }).then(function (j) {
-      Object.keys(sent).forEach(function (d) { if (entries[d] && entries[d].updated === sent[d]) delete dirty[d]; });
+      var tooBig = Array.isArray(j.tooBig) ? j.tooBig : [];
+      Object.keys(sent).forEach(function (d) {
+        if (entries[d] && entries[d].updated === sent[d] && tooBig.indexOf(d) < 0) delete dirty[d];
+      });
       store(KEY_DIRTY, dirty);
-      syncState = { ok: Date.now(), lastSent: j.lastSent || '', sendError: j.sendError || '' };
+      syncState = { ok: Date.now(), lastSent: j.lastSent || '', sendError: j.sendError || '', tooBig: tooBig };
       store(KEY_SYNC, syncState);
     }, function (err) {
       syncState.fail = { since: syncState.fail ? syncState.fail.since : Date.now(), err: errData(err) };
@@ -350,9 +356,10 @@
   function navDirection(from, to) {
     if (from === null || from === to) return null;
     var a = from.split('/'), b = to.split('/');
-    if (a[1] === b[1] && a[3] === b[3] && a[2] !== b[2]) { // same page, other date: earlier days slide in from the left
+    var ad = a[2] || (a[1] === 'skills' ? today() : ''), bd = b[2] || (b[1] === 'skills' ? today() : '');
+    if (a[1] === b[1] && a[3] === b[3] && ad !== bd) { // same page, other date: earlier days slide in from the left
       trail[trail.length - 1] = to;
-      return (b[2] || '') < (a[2] || '') ? 'pop' : 'push';
+      return bd < ad ? 'pop' : 'push';
     }
     var i = trail.lastIndexOf(to);
     if (i >= 0) { trail.length = i + 1; return 'pop'; }
@@ -367,7 +374,7 @@
     lastHash = hash;
     var root = document.documentElement;
     if (dir && root.dataset.theme === 'skeuo' && document.startViewTransition &&
-        !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
       var n = ++transitions;
       root.dataset.nav = dir;
       var t = document.startViewTransition(function () {
@@ -391,7 +398,7 @@
   }
   // Give the pinned top bar a hairline (and show its small title) once the page scrolls under it; on Home,
   // slide in the compact bar once the big header has scrolled away.
-  window.addEventListener('scroll', function () {
+  function syncScrollBar() {
     var bar = document.querySelector('.topbar');
     if (bar) bar.classList.toggle('scrolled', window.scrollY > 8);
     var mini = document.querySelector('.home-bar'), head = document.querySelector('.header');
@@ -399,8 +406,11 @@
       var show = head.getBoundingClientRect().bottom < mini.offsetHeight;
       mini.classList.toggle('show', show);
       mini.setAttribute('aria-hidden', show ? 'false' : 'true');
+      var btn = mini.querySelector('button');
+      if (btn) btn.setAttribute('tabindex', show ? '0' : '-1');
     }
-  }, { passive: true });
+  }
+  window.addEventListener('scroll', syncScrollBar, { passive: true });
 
   // Sidebar (shown on wide screens such as a Mac; hidden on phones)
   function renderSide(active) {
@@ -444,7 +454,7 @@
     html += '<div class="topbar home-bar" aria-hidden="true">' +
       (s ? '<span class="streak-pill">' + icon('flame') + s + '</span>' : '<span></span>') +
       '<span class="title-sm">' + hi + '</span>' +
-      '<button class="icon-btn" data-go="#/settings" tabindex="-1">' + icon('settings') + '</button></div>';
+      '<button class="icon-btn" data-go="#/settings" aria-label="Settings" tabindex="-1">' + icon('settings') + '</button></div>';
 
     var problem = syncProblem();
     if (problem) html += '<button class="card notice" data-go="#/settings">' + icon('alert') + '<span class="body-2">' + esc(problem) + '</span></button>';
@@ -535,20 +545,20 @@
     var sd = +config.sessionDay;
     return config.sendWhen === 'morn' ? DAYS_FULL[sd] + ' at 7:00 AM' : DAYS_FULL[(sd + 6) % 7] + ' evening, once that day’s card is saved';
   }
-  function autoSummary() {
+  function autoSummary(full) {
     if (!config.scriptUrl) return 'Off';
     if (!config.autoSend) return 'Connected · automatic sending is off';
     if (!config.therapistEmail || !has(config.sessionDay)) return 'Connected · add your therapist and session day';
     if (!validEmail(config.therapistEmail)) return 'Connected · check your therapist’s email';
     if (config.emailConfirmed !== config.therapistEmail) return 'Connected · confirm your therapist’s email';
-    return 'Sends every ' + sendTimeLabel();
+    return 'Sends every ' + sendTimeLabel() + (full && config.sendWhen !== 'morn' ? ' (11 PM at the latest)' : '');
   }
 
   // ---------------- CHECK-IN ----------------
   var STEPS = ['feel', 'goals', 'skills', 'rating', 'notes'];
 
-  function seg(n, start, kind, id, sub, value, labels) {
-    var h = '<div class="seg n' + n + '">';
+  function seg(n, start, kind, id, sub, value, labels, labelledBy) {
+    var h = '<div class="seg n' + n + '" role="group"' + (labelledBy ? ' aria-labelledby="' + labelledBy + '"' : '') + '>';
     for (var i = start; i < start + n; i++) {
       var on = value === i;
       h += '<button class="' + (on ? 'on' : '') + '" data-action="set" data-kind="' + kind + '" data-id="' + esc(id) + '"' + (sub ? ' data-sub="' + sub + '"' : '') +
@@ -596,8 +606,8 @@
         '<div class="step-tools"><button class="link" data-action="zero">Set the rest to 0</button></div><div class="card">';
       R.EMOTIONS.forEach(function (em) {
         var v = e.emotions[em.id];
-        h += '<div class="q"><div class="q-head"><span class="headline">' + esc(em.label) + '</span><span class="q-value">' + (has(v) ? esc(R.SCALE_06[v]) : '') + '</span></div>' +
-          seg(7, 0, 'emotions', em.id, '', v, R.SCALE_06) + '</div>';
+        h += '<div class="q"><div class="q-head"><span class="headline" id="em-' + em.id + '">' + esc(em.label) + '</span><span class="q-value">' + (has(v) ? esc(R.SCALE_06[v]) : '') + '</span></div>' +
+          seg(7, 0, 'emotions', em.id, '', v, R.SCALE_06, 'em-' + em.id) + '</div>';
       });
       return h + '</div>';
     },
@@ -610,14 +620,14 @@
           '<div style="margin-top:12px"><button class="btn secondary sm" data-action="add-goal-inline">' + icon('plus') + 'Add goal</button></div></div>';
       }
       h += '<div class="card">';
-      goals.forEach(function (g) {
-        var v = e.goals[g.id] || {};
+      goals.forEach(function (g, idx) {
+        var v = e.goals[g.id] || {}, lid = 'gl-' + idx;
         var yn = function (val, label) {
           return '<button class="' + (v.did === val ? 'on' : '') + '" data-action="set" data-kind="goals" data-id="' + esc(g.id) + '" data-sub="did" data-v="' + (val ? 'yes' : 'no') + '" aria-pressed="' + (v.did === val) + '">' + label + '</button>';
         };
-        h += '<div class="q"><div class="q-head"><span class="headline">' + esc(g.label) + '</span></div>' +
-          '<div class="sub"><span>Urge</span>' + seg(5, 1, 'goals', g.id, 'urge', v.urge) + '</div>' +
-          '<div class="sub"><span>Did it?</span><div class="seg n2">' + yn(false, 'No') + yn(true, 'Yes') + '</div></div></div>';
+        h += '<div class="q" role="group" aria-labelledby="' + lid + '"><div class="q-head"><span class="headline" id="' + lid + '">' + esc(g.label) + '</span></div>' +
+          '<div class="sub"><span id="' + lid + '-u">Urge</span>' + seg(5, 1, 'goals', g.id, 'urge', v.urge, null, lid + ' ' + lid + '-u') + '</div>' +
+          '<div class="sub"><span id="' + lid + '-d">Did it?</span><div class="seg n2" role="group" aria-labelledby="' + lid + ' ' + lid + '-d">' + yn(false, 'No') + yn(true, 'Yes') + '</div></div></div>';
       });
       return h + '</div>' + stepLink('#/settings', icon('pencil'), 'Edit goals');
     },
@@ -662,12 +672,35 @@
   function flushTouch() { clearTimeout(touchTimer); if (touchDay) { var d = touchDay; touchDay = null; touch(d); } }
   window.addEventListener('pagehide', flushTouch);
 
-  // Re-render in place: no fade, no scroll jump.
+  // Build a selector that identifies a focused control across an in-place redraw.
+  function focusSelector(el) {
+    if (!el || el === document.body || el === document.documentElement) return '';
+    if (el.id) return '#' + el.id;
+    var attrs = ['data-action', 'data-kind', 'data-id', 'data-sub', 'data-v', 'data-n', 'data-h', 'data-m', 'data-cfg', 'data-goal', 'data-go'];
+    var parts = [];
+    for (var i = 0; i < attrs.length; i++) {
+      var val = el.getAttribute && el.getAttribute(attrs[i]);
+      if (val !== null && val !== undefined) parts.push('[' + attrs[i] + '="' + val.replace(/["\\]/g, '\\$&') + '"]');
+    }
+    return parts.length ? parts.join('') : '';
+  }
+  // Re-render in place: no fade, no scroll jump, keep keyboard focus and open <details>.
   function keepScroll(fn) {
     var y = window.scrollY;
+    var sel = focusSelector(document.activeElement);
+    var openDetails = [];
+    var ds = $app.querySelectorAll('details');
+    for (var i = 0; i < ds.length; i++) if (ds[i].open) openDetails.push(i);
     fn();
     var v = $app.querySelector('.view'); if (v) v.style.animation = 'none';
+    var nextDs = $app.querySelectorAll('details');
+    for (var j = 0; j < openDetails.length; j++) if (nextDs[openDetails[j]]) nextDs[openDetails[j]].open = true;
     window.scrollTo(0, y);
+    syncScrollBar();
+    if (sel) {
+      var target = $app.querySelector(sel);
+      if (target && target.focus) target.focus({ preventScroll: true });
+    }
   }
   function toggleSkill(d, n) {
     var e = entry(d), i = e.skills.indexOf(n);
@@ -757,13 +790,16 @@
     return entries[t] && entries[t].done ? t : R.addDays(t, -1);
   }
   function renderReport(end) {
+    var t = today();
     if (!isDay(end)) end = defaultEnd();
-    var start = R.addDays(end, -6), html = '';
+    else if (end > t) end = t;
+    var start = R.addDays(end, -6), nextEnd = R.addDays(end, 7), html = '';
+    if (nextEnd > t) nextEnd = t;
     html += topbarTitle('Weekly card');
     html += head('Weekly card', 'This is what your therapist will see.');
     html += '<div class="card week-switch"><button class="icon-btn plain" data-go="#/report/' + R.addDays(end, -7) + '" aria-label="Previous week">' + icon('left') + '</button>' +
       '<span class="label">' + esc(R.prettyRange(start, end)) + '</span>' +
-      '<button class="icon-btn plain" data-go="#/report/' + R.addDays(end, 7) + '" aria-label="Next week"' + (end >= today() ? ' disabled' : '') + '>' + icon('right') + '</button></div>';
+      '<button class="icon-btn plain" data-go="#/report/' + nextEnd + '" aria-label="Next week"' + (end >= t ? ' disabled' : '') + '>' + icon('right') + '</button></div>';
     html += '<p class="caption swipe-hint">Swipe the card sideways to see all of it.</p>';
     html += '<div class="paper">' + R.buildHTML(entries, config, start, end) + '</div>';
     html += '<div class="bar"><div class="inner">' +
@@ -787,7 +823,14 @@
     }
     var subject = (config.name ? config.name + '’s' : 'My') + ' diary card, ' + R.prettyRange(start, end);
     var body = R.buildText(entries, config, start, end);
-    location.href = 'mailto:' + encodeURIComponent(config.therapistEmail) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+    var prefix = 'mailto:' + encodeURIComponent(config.therapistEmail) + '?subject=' + encodeURIComponent(subject) + '&body=';
+    var url = prefix + encodeURIComponent(body);
+    if (url.length > 1900) {
+      var note = '\n\n(Shortened for email — use Save as PDF or Share for the full card.)';
+      while (body.length > 200 && (prefix + encodeURIComponent(body + note)).length > 1900) body = body.slice(0, -100);
+      url = prefix + encodeURIComponent(body + note);
+    }
+    location.href = url;
   }
   function printReport(start, end) {
     document.getElementById('print-area').innerHTML = R.buildHTML(entries, config, start, end);
@@ -796,7 +839,8 @@
   function shareReport(start, end) {
     var text = R.buildText(entries, config, start, end);
     if (navigator.share) navigator.share({ title: 'Diary card', text: text }).catch(function () {});
-    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Copied'); });
+    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Copied'); }, function () { toast('Couldn’t copy to clipboard'); });
+    else toast('Sharing isn’t supported in this browser');
   }
 
   // ---------------- reminders (push notifications) ----------------
@@ -810,7 +854,7 @@
     } else if (!c.scriptUrl) {
       h += '<p class="body-2">Reminders are sent by the same free Google helper as auto-email. Set up <b>Auto-email</b> below, then turn reminders on here.</p>';
     } else {
-      h += '<label class="toggle"><span>Remind me to fill out my card</span><input type="checkbox" data-action="push-toggle"' + (c.pushOn ? ' checked' : '') + '></label>';
+      h += '<label class="toggle"><span>Remind me to fill out my card</span><input type="checkbox" role="switch" data-action="push-toggle"' + (c.pushOn ? ' checked' : '') + '></label>';
       if (c.pushOn) {
         h += '<div class="divider"></div><p class="caption" style="margin-bottom:12px">Remind me at</p><div class="chips">' +
           PUSH_HOURS.map(function (hr) {
@@ -845,6 +889,7 @@
   }
 
   function enablePush() {
+    var createdSub = null;
     window.Notification.requestPermission().then(function (perm) {
       if (perm !== 'granted') throw new Error('Notifications are off for Diary Card. Turn them on in iPhone Settings → Notifications.');
       return Promise.all([vapidKeys(), navigator.serviceWorker.ready]);
@@ -854,6 +899,7 @@
         .then(function (old) { return old && old.unsubscribe(); })
         .then(function () { return pm.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(keys.publicKey) }); })
         .then(function (sub) {
+          createdSub = sub;
           config.pushOn = true;
           store(KEY_PUSH_ENDPOINT, sub.toJSON().endpoint);
           return api('push-subscribe', { push: { subscription: sub.toJSON(), vapid: keys } });
@@ -861,6 +907,8 @@
     }).then(function () {
       saveConfig(false); refreshSettingsIfOpen(); toast('Reminders are on');
     }).catch(function (err) {
+      if (createdSub && createdSub.unsubscribe) createdSub.unsubscribe().catch(function () {});
+      try { localStorage.removeItem(KEY_PUSH_ENDPOINT); } catch (e) { /* ignore */ }
       config.pushOn = false; saveConfig(false); refreshSettingsIfOpen();
       if (err && err.title) helperFailed(err); else toast(err && err.message ? err.message : 'Couldn’t turn on reminders');
     });
@@ -876,7 +924,7 @@
 
   // ---------------- SETTINGS ----------------
   function field(label, input) { return '<label class="field"><span>' + label + '</span>' + input + '</label>'; }
-  function toggle(label, key, on) { return '<label class="toggle"><span>' + label + '</span><input type="checkbox" data-cfg="' + key + '"' + (on ? ' checked' : '') + '></label>'; }
+  function toggle(label, key, on) { return '<label class="toggle"><span>' + label + '</span><input type="checkbox" role="switch" data-cfg="' + key + '"' + (on ? ' checked' : '') + '></label>'; }
   function select(key, value, opts) {
     return '<select data-cfg="' + key + '">' + opts.map(function (o) {
       return '<option value="' + esc(o[0]) + '"' + (String(value) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
@@ -937,10 +985,12 @@
         field('When', select('sendWhen', c.sendWhen, [['eve', 'The night before'], ['morn', 'The morning of']])) +
         toggle('Send me a copy', 'ccMe', c.ccMe !== false) +
         field('Daily reminder if I haven’t filled it out', select('remindHour', c.remindHour, [['', 'Off']].concat([18, 19, 20, 21, 22].map(function (hr) { return [hr, hourLabel(hr)]; })))) +
-        '<p class="caption" style="margin-top:16px">' + esc(autoSummary()) + (c.sendWhen !== 'morn' ? ' (11 PM at the latest)' : '') + '.</p>' +
+        '<p class="caption" id="auto-summary" style="margin-top:16px">' + esc(autoSummary(true)) + '.</p>' +
         '<div class="divider"></div>' +
         '<button class="btn secondary sm" data-action="test">' + icon('mail') + 'Send a test to myself</button>' +
-        '<details style="margin-top:12px"><summary>Connection</summary>' + field('Google Apps Script URL', '<input type="url" id="script-url-edit" value="' + esc(c.scriptUrl) + '" autocapitalize="off">') + '</details>';
+        '<details style="margin-top:12px"><summary>Connection</summary>' +
+        field('Google Apps Script URL', '<input type="url" id="script-url-edit" value="' + esc(c.scriptUrl) + '" autocapitalize="off">') +
+        '<div style="margin-top:12px"><button class="btn secondary sm" data-action="disconnect">Disconnect</button></div></details>';
     } else {
       h += '<p class="body-2" style="margin-top:12px">Emails your card to your therapist before each session. It’s free and runs in your own Google account. Setup takes about five minutes and is easiest on a computer.</p>' +
         '<ol class="steps">' +
@@ -967,7 +1017,8 @@
       '<button class="list-item" data-action="export"><span class="tile">' + icon('download') + '</span><span class="txt"><span class="headline">Download a backup</span></span></button>' +
       '<button class="list-item" data-action="import"><span class="tile">' + icon('restore') + '</span><span class="txt"><span class="headline">Restore from a file</span></span></button>' +
       (config.scriptUrl ? '<button class="list-item" data-action="pull"><span class="tile">' + icon('restore') + '</span><span class="txt"><span class="headline">Restore from Google</span></span></button>' : '') +
-      '</div><input type="file" id="import-file" accept="application/json,.json" hidden>';
+      '</div><p class="caption" style="margin:8px 4px 0">Backup files include your entries and settings, so keep them somewhere private.</p>' +
+      '<input type="file" id="import-file" accept="application/json,.json" hidden>';
   }
 
   // ---------------- backup and the Google helper connection ----------------
@@ -975,7 +1026,7 @@
   function mergeEntries(incoming) {
     Object.keys(incoming || {}).forEach(function (d) {
       var cur = entries[d], inc = incoming[d];
-      if (isDay(d) && inc && (!cur || (inc.updated || 0) > (cur.updated || 0))) entries[d] = inc;
+      if (isDay(d) && inc && typeof inc === 'object' && !Array.isArray(inc) && (!cur || (inc.updated || 0) > (cur.updated || 0))) entries[d] = inc;
     });
     saveEntries();
   }
@@ -988,11 +1039,14 @@
   }
   function restoreFile(text) {
     var data = JSON.parse(text);
-    if (!data || typeof data.entries !== 'object') throw new Error('not a backup');
+    if (!data || !data.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) throw new Error('not a backup');
     mergeEntries(data.entries);
-    if (data.config && confirm('Also restore your settings?')) {
+    if (data.config && typeof data.config === 'object' && !Array.isArray(data.config) && confirm('Also restore your settings?')) {
+      var prevConfirmed = config.emailConfirmed;
       var url = data.config.scriptUrl;
       adoptConfig(data.config);
+      // A backup file must not silently confirm a different therapist email.
+      if (config.therapistEmail !== prevConfirmed) delete config.emailConfirmed;
       // The connection is restored only on request, and only to a real Apps Script address: a backup file
       // must not be able to send your diary somewhere else.
       if (validScriptUrl(url) && url !== config.scriptUrl && confirm('Also connect to the Google helper in this backup?\n' + url)) {
@@ -1014,6 +1068,8 @@
     if (setupCode && navigator.clipboard) {
       navigator.clipboard.writeText(setupCode).then(function () { toast('Copied. Paste it into script.google.com'); },
         function () { window.open('apps-script/Code.gs', '_blank'); });
+    } else if (!navigator.onLine) {
+      toast('You’re offline. Connect to the internet to copy the setup code.');
     } else {
       window.open('apps-script/Code.gs', '_blank');
     }
@@ -1038,6 +1094,7 @@
     var url = (document.getElementById('script-url').value || '').trim();
     var bad = urlProblem(url);
     if (bad) return connectError(bad);
+    var prevConfig = Object.assign({}, config);
     config.scriptUrl = url;
     connectError('');
     toast('Connecting…');
@@ -1045,16 +1102,29 @@
     // your settings as you last saved them, including choices like turning automatic sending off. Then a test email.
     var restored = 0;
     api('pull').then(function (j) {
-      var before = Object.keys(entries).length;
-      mergeEntries(j.entries);
+      var remote = j.entries || {}, before = Object.keys(entries).length;
+      mergeEntries(remote);
       restored = Object.keys(entries).length - before;
       if (j.config && Object.keys(j.config).length) adoptConfig(j.config);
-      return api('test', { entries: entries });
+      // Only upload entries the helper doesn't already have (or that are newer locally).
+      var toUpload = {};
+      Object.keys(entries).forEach(function (d) {
+        if (!remote[d] || (entries[d].updated || 0) > (remote[d].updated || 0)) toUpload[d] = entries[d];
+      });
+      return api('test', { entries: toUpload });
     }).then(function (j) {
-      dirty = {}; store(KEY_DIRTY, dirty);
+      var tooBig = Array.isArray(j.tooBig) ? j.tooBig : [];
+      dirty = {};
+      tooBig.forEach(function (d) { dirty[d] = 1; });
+      store(KEY_DIRTY, dirty);
+      if (tooBig.length) {
+        syncState = { ok: Date.now(), lastSent: '', sendError: '', tooBig: tooBig };
+        store(KEY_SYNC, syncState);
+      }
       saveConfig(false); refreshSettingsIfOpen();
       toast('Connected. Test sent to ' + j.sentTo + (restored ? '. Brought back ' + restored + ' day' + (restored === 1 ? '' : 's') + ' from your Google backup.' : ''));
     }).catch(function (err) {
+      config = prevConfig;
       config.scriptUrl = '';
       toast('Couldn’t connect');
       connectError(errData(err), url);
@@ -1112,7 +1182,7 @@
       if (nd <= today()) go('#/day/' + nd + '/' + step);
     },
     'back': function () { go(returnTo || '#/'); },
-    'month': function (el) { homeMonth = el.dataset.m; keepScroll(renderHome); },
+    'month': function (el) { homeMonth = el.dataset.m === today().slice(0, 7) ? null : el.dataset.m; keepScroll(renderHome); },
     'email': function (el) { emailReport(el.dataset.start, el.dataset.end); },
     'print': function (el) { printReport(el.dataset.start, el.dataset.end); },
     'share': function (el) { shareReport(el.dataset.start, el.dataset.end); },
@@ -1140,6 +1210,17 @@
     'apply-update': function () { applyUpdate(); },
     'copy-code': function () { copyCode(); },
     'connect': function () { connect(); },
+    'disconnect': function () {
+      if (!confirm('Disconnect from your Google helper? Your entries stay on this device.')) return;
+      if (config.pushOn) disablePush();
+      clearTimeout(syncTimer);
+      config.scriptUrl = '';
+      config.pushOn = false;
+      syncState = {}; actionError = null;
+      try { localStorage.removeItem(KEY_SYNC); } catch (e) { /* ignore */ }
+      saveConfig(false); refreshSettings();
+      toast('Disconnected');
+    },
     'test': function () {
       toast('Sending test…');
       var recent = {}, from = R.addDays(today(), -14);
@@ -1189,12 +1270,14 @@
   document.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.id === 'import-file' && el.files && el.files[0]) {
+      var file = el.files[0];
+      el.value = '';
       var fr = new FileReader();
       fr.onload = function () {
         try { restoreFile(fr.result); } catch (e) { toast('That file doesn’t look like a backup'); return; }
         toast('Backup restored'); refreshSettings();
       };
-      fr.readAsText(el.files[0]);
+      fr.readAsText(file);
       return;
     }
     if (el.dataset.cfg && (el.tagName === 'SELECT' || el.type === 'checkbox')) {
@@ -1215,8 +1298,12 @@
     if (el.dataset.goal !== undefined) { config.goals[+el.dataset.goal].label = el.value; saveConfig(); }
     else if (el.dataset.cfg && el.tagName === 'INPUT' && el.type !== 'checkbox') {
       config[el.dataset.cfg] = el.value.trim(); saveConfig();
-      var chk = el.dataset.cfg === 'therapistEmail' && document.getElementById('email-check');
-      if (chk) chk.innerHTML = emailCheck();
+      if (el.dataset.cfg === 'therapistEmail') {
+        var chk = document.getElementById('email-check');
+        if (chk) chk.innerHTML = emailCheck();
+        var sum = document.getElementById('auto-summary');
+        if (sum) sum.textContent = autoSummary(true) + '.';
+      }
     }
   });
 
@@ -1242,7 +1329,7 @@
   }
   if (load(KEY_JUST_UPDATED, false)) {
     try { localStorage.removeItem(KEY_JUST_UPDATED); } catch (e) { /* ignore */ }
-    setTimeout(function () { toast('Updated. ' + WHATS_NEW, 5000); }, 300);
+    setTimeout(function () { toast(WHATS_NEW ? 'Updated. ' + WHATS_NEW : 'Updated.', 5000); }, 300);
   }
   if (navigator.serviceWorker && location.protocol !== 'file:') {
     var sw = navigator.serviceWorker;
@@ -1258,9 +1345,14 @@
     // Reload once the new version takes over — but only when you asked for it.
     sw.addEventListener('controllerchange', function () { if (updating) location.reload(); });
   }
+  var lastVisibleDay = today();
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { if (!location.hash || location.hash === '#/') renderHome(); scheduleSync(); }
-    else flushTouch();
+    if (document.visibilityState === 'visible') {
+      var nowDay = today();
+      if (nowDay !== lastVisibleDay) { lastVisibleDay = nowDay; draw(); }
+      else if (!location.hash || location.hash === '#/') { renderHome(); renderSide('today'); }
+      scheduleSync();
+    } else flushTouch();
   });
   render();
   if (Object.keys(dirty).length) scheduleSync();

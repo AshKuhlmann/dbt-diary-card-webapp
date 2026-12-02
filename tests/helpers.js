@@ -28,7 +28,7 @@ export async function until(check, ms = 2000) {
   }
 }
 
-export function bootApp({ storage, entries, config, hash = '', fetchImpl, confirmImpl, userAgent = 'test', standalone = false, push = false, permission = 'granted', sw = null } = {}) {
+export function bootApp({ storage, entries, config, hash = '', fetchImpl, confirmImpl, userAgent = 'test', standalone = false, push = false, permission = 'granted', sw = null, onLine = true, clipboard = undefined, viewTransitions = false } = {}) {
   const { window: dom, document } = parseHTML(read('index.html'));
   const store = new Map(Object.entries(storage || {}));
   if (entries) store.set('dc.entries', JSON.stringify(entries));
@@ -54,14 +54,22 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
     get href() { return 'https://example.test/app/' + this._hash; },
     set href(v) { this.lastHref = v; },
   };
-  const calls = { print: 0, fetch: [], subscribe: null, posted: [] };
+  const calls = { print: 0, fetch: [], subscribe: null, unsubscribed: 0, posted: [], opened: [], transitions: [] };
+  if (viewTransitions) {
+    document.startViewTransition = (fn) => {
+      calls.transitions.push(document.documentElement.dataset.nav);
+      fn();
+      return { finished: Promise.resolve() };
+    };
+  }
   const win = {
     addEventListener: events.addEventListener.bind(events),
-    scrollY: 0, scrollTo() {}, print() { calls.print++; }, open() {},
+    scrollY: 0, scrollTo() {}, print() { calls.print++; }, open(u) { calls.opened.push(u); },
     crypto: globalThis.crypto,
-    matchMedia: () => ({ matches: standalone }),
+    matchMedia: (q) => ({ matches: q === '(display-mode: standalone)' ? standalone : false }),
   };
-  const navigator = { userAgent, onLine: true, standalone };
+  const navigator = { userAgent, onLine, standalone };
+  if (clipboard) navigator.clipboard = clipboard;
   if (push || sw) {
     // Fake service worker + push, shaped like Safari's.
     win.Notification = { requestPermission: () => Promise.resolve(permission) };
@@ -76,7 +84,10 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
         getSubscription: () => Promise.resolve(null),
         subscribe: (opts) => {
           calls.subscribe = opts;
-          return Promise.resolve({ toJSON: () => ({ endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'x', auth: 'y' } }), unsubscribe: () => Promise.resolve(true) });
+          return Promise.resolve({
+            toJSON: () => ({ endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'x', auth: 'y' } }),
+            unsubscribe: () => { calls.unsubscribed++; return Promise.resolve(true); },
+          });
         },
       },
     };
@@ -89,7 +100,10 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
     };
   }
   const fetch = (url, opts) => {
-    if (!opts || !opts.body) return Promise.resolve({ text: () => Promise.resolve(read(url)) }); // plain file download
+    if (!opts || !opts.body) {
+      if (!navigator.onLine) return Promise.reject(new TypeError('offline'));
+      return Promise.resolve({ text: () => Promise.resolve(read(url)) }); // plain file download
+    }
     calls.fetch.push({ url, body: JSON.parse(opts.body) });
     const res = fetchImpl ? fetchImpl(JSON.parse(opts.body)) : { ok: true, sentTo: 'me@example.com' };
     if (res instanceof Error) return Promise.reject(res); // e.g. the browser blocking a sign-in page
@@ -105,7 +119,7 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => [...document.querySelectorAll(sel)];
   const app = {
-    document, location, calls, $, $$, sw: navigator.serviceWorker,
+    document, location, navigator, calls, $, $$, sw: navigator.serviceWorker,
     text: () => $('#app').textContent.replace(/\s+/g, ' '),
     click(target) {
       const el = typeof target === 'string' ? $(target) : target;
@@ -137,22 +151,45 @@ export function bootApp({ storage, entries, config, hash = '', fetchImpl, confir
   return app;
 }
 
+export function runHeadScript({ storage = {}, search = '' } = {}) {
+  const { document } = parseHTML(read('index.html'));
+  const store = new Map(Object.entries(storage));
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  const inline = [...document.querySelectorAll('head script')].map((s) => s.textContent).join('\n');
+  new Function('document', 'location', 'localStorage', inline)(document, { search }, localStorage);
+  return { document, storage: store };
+}
+
 /** Load apps-script/Code.gs with fake Google services. `clock` controls the "current" date/hour. */
 export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
   const props = new Map(), sent = [], triggers = [], fetched = [];
-  let pushCode = 201, pdfFails = false, mailError = null;
+  const lock = { busy: false, acquires: 0, releases: 0 };
+  let pushCode = 201, pdfFails = false, mailError = null, quotaOnce = false;
   const signed = (bytes) => [...bytes].map((b) => (b > 127 ? b - 256 : b)); // Apps Script returns signed bytes
   const unsigned = (bytes) => Uint8Array.from(bytes, (b) => b & 255);
   const P = {
     getProperty: (k) => (props.has(k) ? props.get(k) : null),
     setProperty: (k, v) => props.set(k, String(v)),
-    setProperties: (o) => Object.entries(o).forEach(([k, v]) => props.set(k, String(v))),
+    setProperties: (o) => {
+      if (quotaOnce) { quotaOnce = false; throw new Error('Exceeded maximum storage size'); }
+      Object.entries(o).forEach(([k, v]) => props.set(k, String(v)));
+    },
     getProperties: () => Object.fromEntries(props),
     getKeys: () => [...props.keys()],
     deleteProperty: (k) => props.delete(k),
   };
   const fakes = {
     PropertiesService: { getScriptProperties: () => P },
+    LockService: {
+      getScriptLock: () => ({
+        tryLock: () => { if (lock.busy) return false; lock.acquires++; return true; },
+        releaseLock: () => { lock.releases++; },
+      }),
+    },
     ScriptApp: {
       getProjectTriggers: () => triggers,
       deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
@@ -177,5 +214,12 @@ export function bootServer(clock = { date: '2026-11-29', hour: 9 }) {
   const names = Object.keys(fakes);
   const api = new Function(...names, read('apps-script/Code.gs') + '\nreturn { doPost, doGet, hourly, authorize, resetConnection, P256 };')(...names.map((n) => fakes[n]));
   const post = (body) => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) } }).text);
-  return { ...api, post, props, sent, triggers, clock, fetched, setPushCode: (c) => { pushCode = c; }, setPdfFails: (v) => { pdfFails = v; }, setMailError: (v) => { mailError = v; } };
+  return {
+    ...api, post, props, sent, triggers, clock, fetched, lock,
+    setPushCode: (c) => { pushCode = c; },
+    setPdfFails: (v) => { pdfFails = v; },
+    setMailError: (v) => { mailError = v; },
+    setLockBusy: (v) => { lock.busy = v; },
+    setQuotaOnce: (v) => { quotaOnce = v; },
+  };
 }

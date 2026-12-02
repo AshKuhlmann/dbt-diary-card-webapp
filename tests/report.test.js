@@ -107,3 +107,13 @@ Deno.test('text card reads well in a plain email', () => {
   assertStringIncludes(t, 'Skills: Wise mind, Radical acceptance');
   assertStringIncludes(t, 'Wed, Nov 25 — not filled out');
 });
+
+Deno.test('cross-year date ranges include both years and malformed goals do not crash isFilled', () => {
+  assertEquals(R.prettyRange('2026-12-28', '2027-01-03'), 'Dec 28, 2026 – Jan 3, 2027');
+  const html = R.buildHTML(week, { name: 'Ash', goals }, '2026-11-23', '2026-11-29');
+  assertStringIncludes(html, 'Ash · Nov 23–29, 2026');
+  assertStringIncludes(html, 'break-before:page');
+  assertStringIncludes(R.buildText(week, { goals }, '2026-12-28', '2027-01-03'), 'Dec 28, 2026 – Jan 3, 2027');
+  assertEquals(R.isFilled({ goals: { g1: null } }), false);
+  assertEquals(R.esc("it's <b>ok</b>"), 'it&#39;s &lt;b&gt;ok&lt;/b&gt;');
+});

@@ -45,6 +45,15 @@ function resetConnection() {
 
 // ---------------- storage ----------------
 function props_() { return PropertiesService.getScriptProperties(); }
+function isDay_(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); }
+function withLock_(fn, optional) {
+  var lock = typeof LockService !== 'undefined' && LockService && LockService.getScriptLock ? LockService.getScriptLock() : null;
+  if (lock && !lock.tryLock(10000)) {
+    if (optional) return null;
+    throw new Error('Helper is busy. Try again in a moment.');
+  }
+  try { return fn(); } finally { if (lock) lock.releaseLock(); }
+}
 function getConfig_() { var c = props_().getProperty('config'); return c ? JSON.parse(c) : null; }
 function getEntries_() {
   var all = props_().getProperties(), out = {};
@@ -52,18 +61,26 @@ function getEntries_() {
   return out;
 }
 // Returns the days that were too big to store, so one oversized day can't block every other day's backup.
-function saveEntries_(entries) {
+function saveEntries_(entries, tz) {
   var batch = {}, tooBig = [];
   Object.keys(entries || {}).forEach(function (d) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !entries[d]) return;
+    if (!isDay_(d) || !entries[d] || typeof entries[d] !== 'object') return;
     var v = JSON.stringify(entries[d]);
     if (Utilities.newBlob(v).getBytes().length > MAX_ENTRY_BYTES) tooBig.push(d); else batch['e:' + d] = v; // bytes, not characters
   });
-  if (Object.keys(batch).length) props_().setProperties(batch);
+  if (Object.keys(batch).length) {
+    try {
+      props_().setProperties(batch);
+    } catch (err) {
+      // Apps Script PropertiesService has a 500 KB total quota: if full, trim older backups to 60 days and retry once.
+      prune_(tz, 60);
+      props_().setProperties(batch);
+    }
+  }
   return tooBig;
 }
-function prune_(tz) {
-  var cutoff = DiaryReport.addDays(today_(tz), -KEEP_DAYS);
+function prune_(tz, keepDays) {
+  var cutoff = DiaryReport.addDays(today_(tz), -(keepDays || KEEP_DAYS));
   var p = props_();
   p.getKeys().forEach(function (k) { if (k.indexOf('e:') === 0 && k.slice(2) < cutoff) p.deleteProperty(k); });
 }
@@ -84,59 +101,68 @@ function doPost(e) {
   var req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request' }); }
 
-  var p = props_();
-  var secret = p.getProperty('secret');
-  // The first device to connect owns the helper: a brand-new one, or one within the window after resetConnection.
-  if (!secret && req.secret && (!p.getProperty('config') || Date.now() < +(p.getProperty('claimUntil') || 0))) {
-    p.setProperty('secret', req.secret); p.deleteProperty('claimUntil'); secret = req.secret;
-  }
-  if (!req.secret || req.secret !== secret) return json_({ ok: false, error: 'This helper is linked to a different device. In Apps Script, choose resetConnection and press Run, then tap Connect again.' });
-
   try {
-    if (req.config) p.setProperty('config', JSON.stringify(req.config));
-    var tooBig = req.entries ? saveEntries_(req.entries) : [];
-    var cfg = getConfig_() || {};
-    ensureTrigger_();
+    return withLock_(function () {
+      var p = props_();
+      var secret = p.getProperty('secret');
+      // The first device to connect owns the helper: a brand-new one, or one within the window after resetConnection.
+      if (!secret && req.secret && (!p.getProperty('config') || Date.now() < +(p.getProperty('claimUntil') || 0))) {
+        p.setProperty('secret', req.secret); p.deleteProperty('claimUntil'); secret = req.secret;
+      }
+      if (!req.secret || req.secret !== secret) return json_({ ok: false, error: 'This helper is linked to a different device. In Apps Script, choose resetConnection and press Run, then tap Connect again.' });
 
-    if (req.action === 'sync') {
-      prune_(cfg.tz);
-      // Tell the app how the automatic email is doing, so a problem never stays hidden.
-      return json_({ ok: true, lastSent: p.getProperty('lastSent') || '', sendError: p.getProperty('sendError') || '', tooBig: tooBig });
-    }
-    if (req.action === 'test') {
-      var me = Session.getEffectiveUser().getEmail();
-      var end = today_(cfg.tz);
-      sendReport_(cfg, DiaryReport.addDays(end, -6), end, me, true);
-      return json_({ ok: true, sentTo: me });
-    }
-    if (req.action === 'send') {
-      if (!cfg.therapistEmail) return json_({ ok: false, error: 'Add your therapist’s email in Settings first.' });
-      sendReport_(cfg, req.start, req.end, cfg.therapistEmail, false);
-      markSent_(req.end, today_(cfg.tz)); // so the automatic send doesn't repeat this card
-      return json_({ ok: true, sentTo: cfg.therapistEmail });
-    }
-    if (req.action === 'push-subscribe') {
-      if (!req.push || !req.push.subscription || !req.push.vapid) return json_({ ok: false, error: 'Missing subscription' });
-      var subs = getPushes_().filter(function (x) { return x.subscription.endpoint !== req.push.subscription.endpoint; });
-      subs.push(req.push);
-      savePushes_(subs.slice(-5)); // one per device (iPhone, Mac, …)
-      return json_({ ok: true });
-    }
-    if (req.action === 'push-unsubscribe') {
-      savePushes_(req.endpoint ? getPushes_().filter(function (x) { return x.subscription.endpoint !== req.endpoint; }) : []);
-      return json_({ ok: true });
-    }
-    if (req.action === 'push-test') {
-      var targets = req.endpoint ? getPushes_().filter(function (x) { return x.subscription.endpoint === req.endpoint; }) : getPushes_();
-      if (!targets.length) return json_({ ok: false, error: 'Turn on reminders first.' });
-      var codes = targets.map(function (x) { return trySendPush_(x, cfg); });
-      var good = codes.some(function (c) { return c >= 200 && c < 300; });
-      return good ? json_({ ok: true }) : json_({ ok: false, error: 'The notification service replied ' + codes.join(', ') + '. Try turning reminders off and on again.' });
-    }
-    if (req.action === 'pull') {
-      return json_({ ok: true, entries: getEntries_(), config: cfg });
-    }
-    return json_({ ok: false, error: 'Unknown action' });
+      if (req.config) p.setProperty('config', JSON.stringify(req.config));
+      var cfg = getConfig_() || {};
+      var tooBig = req.entries ? saveEntries_(req.entries, cfg.tz) : [];
+      if (req.entries) prune_(cfg.tz);
+      ensureTrigger_();
+
+      if (req.action === 'sync') {
+        prune_(cfg.tz);
+        // Tell the app how the automatic email is doing, so a problem never stays hidden.
+        return json_({ ok: true, lastSent: p.getProperty('lastSent') || '', sendError: p.getProperty('sendError') || '', tooBig: tooBig });
+      }
+      if (req.action === 'test') {
+        var me = Session.getEffectiveUser().getEmail();
+        var end = today_(cfg.tz);
+        sendReport_(cfg, DiaryReport.addDays(end, -6), end, me, true);
+        return json_({ ok: true, sentTo: me, tooBig: tooBig });
+      }
+      if (req.action === 'send') {
+        if (!cfg.therapistEmail) return json_({ ok: false, error: 'Add your therapist’s email in Settings first.' });
+        if (!DiaryReport.validEmail(cfg.therapistEmail)) return json_({ ok: false, error: 'Invalid email address.' });
+        if (!isDay_(req.start) || !isDay_(req.end) || req.start > req.end) return json_({ ok: false, error: 'Invalid date range.' });
+        sendReport_(cfg, req.start, req.end, cfg.therapistEmail, false);
+        markSent_(req.end, today_(cfg.tz)); // so the automatic send doesn't repeat this card
+        return json_({ ok: true, sentTo: cfg.therapistEmail });
+      }
+      if (req.action === 'push-subscribe') {
+        var sub = req.push && req.push.subscription, vap = req.push && req.push.vapid;
+        if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\/[^/]+/.test(sub.endpoint) ||
+            !vap || typeof vap.publicKey !== 'string' || typeof vap.d !== 'string') {
+          return json_({ ok: false, error: 'Missing subscription' });
+        }
+        var subs = getPushes_().filter(function (x) { return x.subscription.endpoint !== sub.endpoint; });
+        subs.push(req.push);
+        savePushes_(subs.slice(-5)); // one per device (iPhone, Mac, …)
+        return json_({ ok: true });
+      }
+      if (req.action === 'push-unsubscribe') {
+        savePushes_(req.endpoint ? getPushes_().filter(function (x) { return x.subscription.endpoint !== req.endpoint; }) : []);
+        return json_({ ok: true });
+      }
+      if (req.action === 'push-test') {
+        var targets = req.endpoint ? getPushes_().filter(function (x) { return x.subscription.endpoint === req.endpoint; }) : getPushes_();
+        if (!targets.length) return json_({ ok: false, error: 'Turn on reminders first.' });
+        var codes = targets.map(function (x) { return trySendPush_(x, cfg); });
+        var good = codes.some(function (c) { return c >= 200 && c < 300; });
+        return good ? json_({ ok: true }) : json_({ ok: false, error: 'The notification service replied ' + codes.join(', ') + '. Try turning reminders off and on again.' });
+      }
+      if (req.action === 'pull') {
+        return json_({ ok: true, entries: getEntries_(), config: cfg });
+      }
+      return json_({ ok: false, error: 'Unknown action' });
+    });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   }
@@ -178,58 +204,68 @@ function sendReport_(cfg, start, end, to, isTest) {
 
 function markSent_(end, today) {
   var p = props_();
-  p.setProperties({ lastSentEnd: end, lastSent: today });
+  var prevEnd = p.getProperty('lastSentEnd') || '';
+  var update = { lastSent: today };
+  if (!prevEnd || end > prevEnd) update.lastSentEnd = end;
+  p.setProperties(update);
   p.deleteProperty('sendError');
 }
 
 // ---------------- the hourly timer ----------------
 function hourly() {
-  var cfg = getConfig_();
-  if (!cfg) return;
-  var tz = cfg.tz || Session.getScriptTimeZone();
-  var today = today_(tz), hour = hour_(tz), p = props_();
-  var todayEntry = getEntries_()[today];
+  withLock_(function () {
+    var cfg = getConfig_();
+    if (!cfg) return;
+    var tz = cfg.tz || Session.getScriptTimeZone();
+    var today = today_(tz), hour = hour_(tz), p = props_();
+    var todayEntry = getEntries_()[today];
 
-  // 1) Auto-send to therapist — only to an address you confirmed in the app.
-  var session = sessionToSend_(cfg, today, hour, todayEntry);
-  if (session) {
-    var end = DiaryReport.addDays(session, -1);
-    if (p.getProperty('lastSentEnd') !== end && p.getProperty('lastSent') !== today) {
-      try {
-        sendReport_(cfg, DiaryReport.addDays(session, -7), end, cfg.therapistEmail, false);
-        markSent_(end, today);
-      } catch (err) { // tried again next hour; the app shows this message
-        p.setProperty('sendError', today + ': ' + String(err && err.message || err).slice(0, 200));
+    // 1) Auto-send to therapist — only to an address you confirmed in the app.
+    var session = sessionToSend_(cfg, today, hour, todayEntry);
+    if (session) {
+      var end = DiaryReport.addDays(session, -1);
+      if (p.getProperty('lastSentEnd') !== end) {
+        try {
+          sendReport_(cfg, DiaryReport.addDays(session, -7), end, cfg.therapistEmail, false);
+          markSent_(end, today);
+        } catch (err) { // tried again next hour; the app shows this message
+          p.setProperty('sendError', today + ': ' + String(err && err.message || err).slice(0, 200));
+        }
       }
     }
-  }
 
-  // 2) Push reminders at the chosen hours, only while today's card is still empty
-  var hours = (cfg.pushHours || []).map(Number);
-  if (cfg.pushOn && hours.indexOf(hour) >= 0) {
-    var pushes = getPushes_(), stamp = today + '@' + hour;
-    if (pushes.length && p.getProperty('lastPush') !== stamp && !DiaryReport.isFilled(todayEntry)) {
-      p.setProperty('lastPush', stamp);
-      pushes.forEach(function (x) { trySendPush_(x, cfg); }); // one broken device must not stop the others
+    // 2) Push reminders at the chosen hours, only while today's card is still empty
+    var hours = (cfg.pushHours || []).map(Number);
+    if (cfg.pushOn && hours.indexOf(hour) >= 0) {
+      var pushes = getPushes_(), stamp = today + '@' + hour;
+      if (pushes.length && p.getProperty('lastPush') !== stamp && !DiaryReport.isFilled(todayEntry)) {
+        p.setProperty('lastPush', stamp);
+        pushes.forEach(function (x) { trySendPush_(x, cfg); }); // one broken device must not stop the others
+      }
     }
-  }
 
-  // 3) Daily email nudge to you
-  if (cfg.remindHour !== undefined && cfg.remindHour !== null && cfg.remindHour !== '' &&
-      hour >= +cfg.remindHour && p.getProperty('lastRemind') !== today) {
-    p.setProperty('lastRemind', today);
-    if (!DiaryReport.isFilled(todayEntry)) {
-      var me = Session.getEffectiveUser().getEmail();
-      var link = cfg.appUrl ? '<p><a href="' + DiaryReport.esc(cfg.appUrl) + '" style="display:inline-block;background:#2f6b4f;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600;">Fill out today’s card</a></p>' : '';
-      MailApp.sendEmail({
-        to: me,
-        subject: '2-minute check-in: today’s diary card',
-        htmlBody: '<div style="font-family:sans-serif;color:#23261f;"><p>Hey' + (cfg.name ? ' ' + DiaryReport.esc(cfg.name) : '') +
-          ' — gentle reminder to fill out today’s diary card. It only takes a couple of minutes.</p>' + link + '</div>',
-        name: 'DBT diary card'
-      });
+    // 3) Daily email nudge to you
+    if (cfg.remindHour !== undefined && cfg.remindHour !== null && cfg.remindHour !== '' &&
+        hour >= +cfg.remindHour && p.getProperty('lastRemind') !== today) {
+      if (DiaryReport.isFilled(todayEntry)) {
+        p.setProperty('lastRemind', today);
+      } else {
+        try {
+          var me = Session.getEffectiveUser().getEmail();
+          var safeUrl = /^https?:\/\//i.test(cfg.appUrl || '') ? cfg.appUrl : '';
+          var link = safeUrl ? '<p><a href="' + DiaryReport.esc(safeUrl) + '" style="display:inline-block;background:#2f6b4f;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600;">Fill out today’s card</a></p>' : '';
+          MailApp.sendEmail({
+            to: me,
+            subject: '2-minute check-in: today’s diary card',
+            htmlBody: '<div style="font-family:sans-serif;color:#23261f;"><p>Hey' + (cfg.name ? ' ' + DiaryReport.esc(cfg.name) : '') +
+              ' — gentle reminder to fill out today’s diary card. It only takes a couple of minutes.</p>' + link + '</div>',
+            name: 'DBT diary card'
+          });
+          p.setProperty('lastRemind', today);
+        } catch (err) { /* retry next hour */ }
+      }
     }
-  }
+  }, true);
 }
 
 // Which session's card is due right now (its date), or null. Night before: once today's card is saved, 11 PM at
@@ -453,6 +489,9 @@ var DiaryReport = (function () {
   function prettyShort(ds) { var d = parse(ds); return MONTH_SHORT[d.getUTCMonth()] + ' ' + d.getUTCDate(); }
   function prettyRange(a, b) {
     var da = parse(a), db = parse(b);
+    if (da.getUTCFullYear() !== db.getUTCFullYear()) {
+      return prettyShort(a) + ', ' + da.getUTCFullYear() + ' – ' + prettyShort(b) + ', ' + db.getUTCFullYear();
+    }
     return da.getUTCMonth() === db.getUTCMonth()
       ? MONTH_SHORT[da.getUTCMonth()] + ' ' + da.getUTCDate() + '–' + db.getUTCDate()
       : prettyShort(a) + ' – ' + prettyShort(b);
@@ -465,7 +504,9 @@ var DiaryReport = (function () {
 
   // ---------- helpers ----------
   function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
   function has(v) { return v !== undefined && v !== null && v !== ''; }
   function validEmail(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
@@ -475,7 +516,7 @@ var DiaryReport = (function () {
     if (!e) return false;
     var k;
     for (k in (e.emotions || {})) if (has(e.emotions[k])) return true;
-    for (k in (e.goals || {})) if (has(e.goals[k].urge) || has(e.goals[k].did)) return true;
+    for (k in (e.goals || {})) if (e.goals[k] && (has(e.goals[k].urge) || has(e.goals[k].did))) return true;
     return !!((e.skills && e.skills.length) || has(e.skillsRating) || (e.notes && e.notes.trim()));
   }
 
@@ -557,8 +598,10 @@ var DiaryReport = (function () {
     var html = '<div style="' + font + 'max-width:920px;margin:0 auto;color:' + INK + ';background:#ffffff;line-height:1.35;">';
 
     // Who and when
+    var yStart = parse(start).getUTCFullYear(), yEnd = parse(end).getUTCFullYear();
+    var rangeLabel = prettyRange(start, end) + (yStart === yEnd ? ', ' + yEnd : '');
     html += '<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-bottom:8px;"><tr>' +
-      '<td style="font-size:15px;font-weight:700;color:' + INK + ';">' + (config.name ? esc(config.name) + ' · ' : '') + esc(prettyRange(start, end)) + '</td>' +
+      '<td style="font-size:15px;font-weight:700;color:' + INK + ';">' + (config.name ? esc(config.name) + ' · ' : '') + esc(rangeLabel) + '</td>' +
       '<td style="font-size:12px;text-align:right;color:' + SOFT + ';">Filled out ' + s.filled.length + ' of ' + s.days.length + ' days</td></tr></table>';
 
     // ---- Side 1: daily grid ----
@@ -609,7 +652,7 @@ var DiaryReport = (function () {
       return '<span style="white-space:nowrap;margin-right:10px;"><span style="display:inline-block;width:11px;height:11px;border:1px solid ' + LINE +
         ';text-align:center;font-size:10px;line-height:11px;font-weight:700;vertical-align:-1px;">' + (on ? 'X' : '&nbsp;') + '</span> ' + label + '</span>';
     }
-    html += '<div style="height:24px;page-break-before:always;"></div>';
+    html += '<div style="height:24px;break-before:page;page-break-before:always;"></div>';
     html += '<table data-wide="1" cellspacing="0" cellpadding="0" style="' + table + 'border-bottom:0;"><tr>' +
       '<td style="' + box + 'background:' + BAND + ';text-align:center;vertical-align:middle;font-size:13px;width:24%;"><b>DBT/ACT Skills</b><br>Diary Card</td>' +
       '<td style="' + box + 'vertical-align:middle;width:22%;">Circled days are the days I worked on each skill</td>' +
@@ -641,8 +684,10 @@ var DiaryReport = (function () {
     config = config || {};
     var s = summarize(entries, config, start, end);
     var lines = [];
+    var yStart = parse(start).getUTCFullYear(), yEnd = parse(end).getUTCFullYear();
+    var rangeLabel = prettyRange(start, end) + (yStart === yEnd ? ', ' + yEnd : '');
     lines.push('DBT/ACT Skills Diary Card' + (config.name ? ' — ' + config.name : ''));
-    lines.push(prettyRange(start, end) + ' · filled out ' + s.filled.length + ' of ' + s.days.length + ' days');
+    lines.push(rangeLabel + ' · filled out ' + s.filled.length + ' of ' + s.days.length + ' days');
     s.days.forEach(function (d) {
       var e = entries[d];
       lines.push('');
@@ -666,6 +711,6 @@ var DiaryReport = (function () {
   return {
     EMOTIONS: EMOTIONS, SCALE_06: SCALE_06, SCALE_07: SCALE_07, MODULES: MODULES, SKILLS: SKILLS, DAY_SHORT: DAY_SHORT,
     parse: parse, fmt: fmt, addDays: addDays, weekday: weekday, pretty: pretty, prettyShort: prettyShort, prettyRange: prettyRange, range: range,
-    isFilled: isFilled, validEmail: validEmail, esc: esc, summarize: summarize, buildHTML: buildHTML, buildText: buildText, skillByN: skillByN
+    isFilled: isFilled, has: has, validEmail: validEmail, esc: esc, summarize: summarize, buildHTML: buildHTML, buildText: buildText, skillByN: skillByN
   };
 })();

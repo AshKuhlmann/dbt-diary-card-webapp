@@ -540,3 +540,189 @@ Deno.test({ ...T, name: 'viewing a day does not save an empty entry for it' }, (
   app.go('#/day/' + past + '/skills').go('#/skills/' + past).go('#/');
   assertEquals(app.entries()[past], undefined);
 });
+
+Deno.test({ ...T, name: 'auto-email: summary wording, live update, disconnect, and tooBig sync warning' }, async () => {
+  const cfg = { scriptUrl: 'https://script.google.com/macros/s/abc/exec', secret: 's'.repeat(32), autoSend: false, sendWhen: 'eve', sessionDay: '1', pushOn: true, goals: [] };
+  const app = bootApp({ config: cfg, hash: '#/settings', push: true, standalone: true, storage: { 'dc.sync': JSON.stringify({ ok: Date.now() }) } });
+  assert(!app.$('#auto-summary').textContent.includes('11 PM'), 'does not append 11 PM when auto-send is off');
+
+  // Turn auto-send on, edit therapist email (live summary updates), confirm, then verify 11 PM only shows for evening
+  const autoToggle = app.$('[data-cfg="autoSend"]');
+  autoToggle.checked = true;
+  autoToggle.dispatchEvent(new app.document.defaultView.Event('change', { bubbles: true }));
+  app.type('[data-cfg="therapistEmail"]', 'dr@example.com');
+  assertStringIncludes(app.$('#auto-summary').textContent, 'confirm your therapist');
+  app.click('[data-action="confirm-email"]');
+  assertStringIncludes(app.$('#auto-summary').textContent, '11 PM at the latest');
+  app.type('[data-cfg="sendWhen"]', 'morn', 'change');
+  assert(!app.$('#auto-summary').textContent.includes('11 PM'), 'morning-of does not say 11 PM');
+
+  // Disconnect clears URL, sync state, and turns off push
+  app.click('[data-action="disconnect"]');
+  assertEquals(app.config().scriptUrl, '');
+  assertEquals(app.config().pushOn, false);
+  assert(!app.storage.has('dc.sync'));
+  assertStringIncludes(app.text(), 'Not set up');
+  await until(() => app.calls.fetch.some((f) => f.body.action === 'push-unsubscribe'));
+
+  const big = bootApp({
+    config: cfg,
+    entries: { [today]: { notes: 'x'.repeat(2000), updated: 1 } },
+    storage: { 'dc.dirty': JSON.stringify({ [today]: 1 }) },
+    fetchImpl: () => ({ ok: true, tooBig: [today] }),
+  });
+  await until(() => big.storage.has('dc.sync'), 4000);
+  big.go('#/settings').go('#/');
+  assertStringIncludes(big.$('.notice').textContent, 'too long to back up');
+  assert(JSON.parse(big.storage.get('dc.dirty'))[today], 'oversized day stays marked dirty');
+});
+
+Deno.test({ ...T, name: 'connect: uploads only newer/missing entries and rolls back config if test fails' }, async () => {
+  const d1 = localDate(-2), d2 = localDate(-1);
+  const app = bootApp({
+    hash: '#/settings',
+    entries: { [d1]: { emotions: { joy: 1 }, updated: 5 }, [d2]: { emotions: { joy: 4 }, updated: 10 } },
+    fetchImpl: (b) => b.action === 'pull'
+      ? { ok: true, entries: { [d1]: { emotions: { joy: 2 }, updated: 8 } }, config: { name: 'Remote', goals: [] } }
+      : { ok: true, sentTo: 'me@example.com' },
+  });
+  app.type('#script-url', 'https://script.google.com/macros/s/abc/exec').clickText('Connect');
+  await until(() => app.config().scriptUrl);
+  const testReq = app.calls.fetch.find((f) => f.body.action === 'test');
+  assertEquals(Object.keys(testReq.body.entries), [d2], 'does not re-upload unchanged remote entries');
+
+  const failing = bootApp({
+    hash: '#/settings',
+    config: { name: 'Local', goals: [] },
+    fetchImpl: (b) => b.action === 'pull'
+      ? { ok: true, entries: {}, config: { name: 'Pulled', therapistEmail: 'dr@example.com', goals: [] } }
+      : { ok: false, error: 'quota exceeded' },
+  });
+  failing.type('#script-url', 'https://script.google.com/macros/s/abc/exec').clickText('Connect');
+  await until(() => failing.$('#connect-error').textContent.includes('daily email limit'));
+  assertEquals(failing.config().scriptUrl, '');
+  assertEquals(failing.config().name, 'Local', 'failed connect does not leave pulled config behind');
+});
+
+Deno.test({ ...T, name: 'reminders: if push-subscribe fails on server, browser subscription is rolled back' }, async () => {
+  const app = bootApp({
+    hash: '#/settings',
+    push: true,
+    standalone: true,
+    config: connected,
+    fetchImpl: () => ({ ok: false, error: 'Server error' }),
+  });
+  app.click('[data-action="push-toggle"]');
+  await until(() => app.calls.unsubscribed === 1);
+  assertEquals(app.config().pushOn, false);
+  assert(!app.storage.has('dc.pushEndpoint'));
+});
+
+Deno.test({ ...T, name: 'weekly card next-week navigation never jumps past today' }, () => {
+  const app = bootApp({ hash: '#/report/' + localDate(-1) });
+  const nextBtn = app.$('[aria-label="Next week"]');
+  assert(!nextBtn.hasAttribute('disabled'));
+  assertEquals(nextBtn.getAttribute('data-go'), '#/report/' + today);
+  app.go('#/report/' + localDate(5));
+  assert(app.$('[aria-label="Next week"]').hasAttribute('disabled'), 'future report dates clamp to today');
+});
+
+Deno.test({ ...T, name: 'backup restore rejects null/array/corrupt entries, resets file input, and requires re-confirming email' }, async () => {
+  const app = bootApp({ hash: '#/settings' });
+  assertStringIncludes(app.text(), 'keep them somewhere private');
+  const sendFile = (obj) => {
+    const input = app.$('#import-file');
+    input.value = 'backup.json';
+    Object.defineProperty(input, 'files', { value: [new Blob([JSON.stringify(obj)])], configurable: true });
+    const ev = input.ownerDocument.createEvent('Event'); ev.initEvent('change', true, true);
+    input.dispatchEvent(ev);
+    return input;
+  };
+  const inp = sendFile({ entries: null });
+  assertEquals(inp.value, '', 'file input resets so retrying the same file still fires change');
+  await until(() => app.$('#toast').textContent.includes('doesn’t look like a backup'));
+
+  sendFile({ entries: [] });
+  await until(() => app.$('#toast').textContent.includes('doesn’t look like a backup'));
+
+  const past = localDate(-1);
+  sendFile({
+    entries: { [today]: { emotions: { joy: 3 }, updated: 5 }, [past]: 'corrupt' },
+    config: { therapistEmail: 'new@example.com', emailConfirmed: 'new@example.com', goals: [] },
+  });
+  await until(() => app.config().therapistEmail === 'new@example.com');
+  assertEquals(app.config().emailConfirmed, undefined, 'changed therapist email from backup must be re-confirmed');
+  assertEquals(app.entries()[past], undefined, 'non-object day entries are ignored');
+});
+
+Deno.test({ ...T, name: 'goals added rapidly always get unique IDs' }, () => {
+  const app = bootApp({ hash: '#/settings' });
+  app.clickText('Add goal').clickText('Add goal');
+  const ids = app.config().goals.map((g) => g.id);
+  assertEquals(ids.length, 2);
+  assert(ids[0] !== ids[1], 'goal IDs must not collide');
+});
+
+Deno.test({ ...T, name: 'skeuo: going to Previous day from #/skills slides backwards (pop)' }, () => {
+  const app = bootApp({ hash: '#/skills', config: { skeuo: true, goals: [] }, viewTransitions: true });
+  app.click('[data-action="skills-day"][data-n="-1"]');
+  assertEquals(app.calls.transitions, ['pop']);
+});
+
+Deno.test({ ...T, name: 'accessibility: ARIA groups, switches, home-bar label, and preserving <details> across redraws' }, () => {
+  const home = bootApp();
+  const homeBarBtn = home.$('.home-bar button');
+  assertEquals(homeBarBtn.getAttribute('aria-label'), 'Settings');
+  assertEquals(homeBarBtn.getAttribute('tabindex'), '-1');
+
+  const feel = bootApp({ hash: '#/day/' + today + '/feel' });
+  const feelGroups = feel.$$('.seg[role="group"]');
+  assertEquals(feelGroups.length, 7);
+  for (const g of feelGroups) {
+    const ids = g.getAttribute('aria-labelledby').split(/\s+/);
+    assert(ids.every((id) => feel.document.getElementById(id)), 'every aria-labelledby id exists');
+  }
+
+  const goals = bootApp({ hash: '#/day/' + today + '/goals', config: { goals: [{ id: 'g1', label: 'Walk' }] } });
+  const goalGroups = goals.$$('.seg[role="group"]');
+  assertEquals(goalGroups.length, 2);
+  for (const g of goalGroups) {
+    const ids = g.getAttribute('aria-labelledby').split(/\s+/);
+    assert(ids.every((id) => goals.document.getElementById(id)), 'goal group aria-labelledby ids exist');
+  }
+
+  const settings = bootApp({ hash: '#/settings', config: connected });
+  assert(settings.$$('.toggle input').every((i) => i.getAttribute('role') === 'switch'));
+  settings.$('details').open = true;
+  const sw = settings.$('[data-cfg="ccMe"]');
+  sw.checked = false;
+  sw.dispatchEvent(new settings.document.defaultView.Event('change', { bubbles: true }));
+  assertEquals(settings.$('details').open, true, 'open <details> stays open after redraw');
+});
+
+Deno.test({ ...T, name: 'share fallbacks, mailto length cap, offline copy-code, and clearing a saved day' }, async () => {
+  const noShare = bootApp({ hash: '#/report' });
+  noShare.click('[data-action="share"]');
+  assertStringIncludes(noShare.$('#toast').textContent, 'Sharing isn’t supported');
+
+  const badClip = bootApp({ hash: '#/report', clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+  badClip.click('[data-action="share"]');
+  await until(() => badClip.$('#toast').textContent.includes('Couldn’t copy'));
+
+  const longEntries = {};
+  for (let i = 0; i < 7; i++) longEntries[localDate(-i)] = { notes: 'a'.repeat(800), done: true };
+  const longMail = bootApp({ hash: '#/report/' + today, entries: longEntries, config: { therapistEmail: 'dr@example.com', goals: [] } });
+  longMail.click('[data-action="email"]');
+  assert(longMail.location.lastHref.length <= 1900, 'mailto URL stays within safe length');
+  assertStringIncludes(decodeURIComponent(longMail.location.lastHref), 'Shortened for email');
+
+  const offline = bootApp({ hash: '#/settings', onLine: false });
+  offline.click('[data-action="copy-code"]');
+  assertStringIncludes(offline.$('#toast').textContent, 'offline');
+  assertEquals(offline.calls.opened.length, 0, 'does not open a broken tab while offline');
+
+  const cleared = bootApp({ hash: '#/day/' + today + '/feel', entries: { [today]: { emotions: { anxiety: 3 }, done: true, doneOn: localDate(-2) } } });
+  cleared.click(seg(cleared, 'Anxiety', 3)); // toggle off the only answer
+  assertEquals(cleared.entries()[today].done, false, 'clearing all answers resets done');
+  assertEquals(cleared.entries()[today].doneOn, undefined, 'clearing all answers resets doneOn');
+});

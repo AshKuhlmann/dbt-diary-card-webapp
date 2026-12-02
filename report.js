@@ -102,6 +102,9 @@ var DiaryReport = (function () {
   function prettyShort(ds) { var d = parse(ds); return MONTH_SHORT[d.getUTCMonth()] + ' ' + d.getUTCDate(); }
   function prettyRange(a, b) {
     var da = parse(a), db = parse(b);
+    if (da.getUTCFullYear() !== db.getUTCFullYear()) {
+      return prettyShort(a) + ', ' + da.getUTCFullYear() + ' – ' + prettyShort(b) + ', ' + db.getUTCFullYear();
+    }
     return da.getUTCMonth() === db.getUTCMonth()
       ? MONTH_SHORT[da.getUTCMonth()] + ' ' + da.getUTCDate() + '–' + db.getUTCDate()
       : prettyShort(a) + ' – ' + prettyShort(b);
@@ -114,7 +117,9 @@ var DiaryReport = (function () {
 
   // ---------- helpers ----------
   function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
   function has(v) { return v !== undefined && v !== null && v !== ''; }
   function validEmail(s) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(String(s || '')); }
@@ -124,7 +129,7 @@ var DiaryReport = (function () {
     if (!e) return false;
     var k;
     for (k in (e.emotions || {})) if (has(e.emotions[k])) return true;
-    for (k in (e.goals || {})) if (has(e.goals[k].urge) || has(e.goals[k].did)) return true;
+    for (k in (e.goals || {})) if (e.goals[k] && (has(e.goals[k].urge) || has(e.goals[k].did))) return true;
     return !!((e.skills && e.skills.length) || has(e.skillsRating) || (e.notes && e.notes.trim()));
   }
 
@@ -206,8 +211,10 @@ var DiaryReport = (function () {
     var html = '<div style="' + font + 'max-width:920px;margin:0 auto;color:' + INK + ';background:#ffffff;line-height:1.35;">';
 
     // Who and when
+    var yStart = parse(start).getUTCFullYear(), yEnd = parse(end).getUTCFullYear();
+    var rangeLabel = prettyRange(start, end) + (yStart === yEnd ? ', ' + yEnd : '');
     html += '<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-bottom:8px;"><tr>' +
-      '<td style="font-size:15px;font-weight:700;color:' + INK + ';">' + (config.name ? esc(config.name) + ' · ' : '') + esc(prettyRange(start, end)) + '</td>' +
+      '<td style="font-size:15px;font-weight:700;color:' + INK + ';">' + (config.name ? esc(config.name) + ' · ' : '') + esc(rangeLabel) + '</td>' +
       '<td style="font-size:12px;text-align:right;color:' + SOFT + ';">Filled out ' + s.filled.length + ' of ' + s.days.length + ' days</td></tr></table>';
 
     // ---- Side 1: daily grid ----
@@ -258,7 +265,7 @@ var DiaryReport = (function () {
       return '<span style="white-space:nowrap;margin-right:10px;"><span style="display:inline-block;width:11px;height:11px;border:1px solid ' + LINE +
         ';text-align:center;font-size:10px;line-height:11px;font-weight:700;vertical-align:-1px;">' + (on ? 'X' : '&nbsp;') + '</span> ' + label + '</span>';
     }
-    html += '<div style="height:24px;page-break-before:always;"></div>';
+    html += '<div style="height:24px;break-before:page;page-break-before:always;"></div>';
     html += '<table data-wide="1" cellspacing="0" cellpadding="0" style="' + table + 'border-bottom:0;"><tr>' +
       '<td style="' + box + 'background:' + BAND + ';text-align:center;vertical-align:middle;font-size:13px;width:24%;"><b>DBT/ACT Skills</b><br>Diary Card</td>' +
       '<td style="' + box + 'vertical-align:middle;width:22%;">Circled days are the days I worked on each skill</td>' +
@@ -290,8 +297,10 @@ var DiaryReport = (function () {
     config = config || {};
     var s = summarize(entries, config, start, end);
     var lines = [];
+    var yStart = parse(start).getUTCFullYear(), yEnd = parse(end).getUTCFullYear();
+    var rangeLabel = prettyRange(start, end) + (yStart === yEnd ? ', ' + yEnd : '');
     lines.push('DBT/ACT Skills Diary Card' + (config.name ? ' — ' + config.name : ''));
-    lines.push(prettyRange(start, end) + ' · filled out ' + s.filled.length + ' of ' + s.days.length + ' days');
+    lines.push(rangeLabel + ' · filled out ' + s.filled.length + ' of ' + s.days.length + ' days');
     s.days.forEach(function (d) {
       var e = entries[d];
       lines.push('');
@@ -315,6 +324,6 @@ var DiaryReport = (function () {
   return {
     EMOTIONS: EMOTIONS, SCALE_06: SCALE_06, SCALE_07: SCALE_07, MODULES: MODULES, SKILLS: SKILLS, DAY_SHORT: DAY_SHORT,
     parse: parse, fmt: fmt, addDays: addDays, weekday: weekday, pretty: pretty, prettyShort: prettyShort, prettyRange: prettyRange, range: range,
-    isFilled: isFilled, validEmail: validEmail, esc: esc, summarize: summarize, buildHTML: buildHTML, buildText: buildText, skillByN: skillByN
+    isFilled: isFilled, has: has, validEmail: validEmail, esc: esc, summarize: summarize, buildHTML: buildHTML, buildText: buildText, skillByN: skillByN
   };
 })();

@@ -276,3 +276,72 @@ Deno.test('a push that throws does not stop the reminder email', () => {
   assertEquals(s.sent.length, 1, 'the email reminder still went out');
   assertStringIncludes(s.sent[0].subject, 'check-in');
 });
+
+Deno.test('manually sending an older week does not suppress tonight’s auto-send of this week', () => {
+  const s = bootServer({ date: '2026-11-29', hour: 15 }); // Sunday; session Monday
+  s.post({ action: 'send', secret: 'A', config, start: '2026-11-16', end: '2026-11-22', entries: { '2026-11-29': entry } });
+  assertEquals(s.sent.length, 1);
+  s.clock.hour = 21; s.hourly();
+  assertEquals(s.sent.length, 2, 'current week still auto-sends on Sunday night');
+  assertStringIncludes(s.sent[1].subject, 'Nov 23 to Nov 29');
+
+  // Conversely, manually sending an older week AFTER sending this week must not rewind lastSentEnd.
+  const s2 = bootServer({ date: '2026-11-29', hour: 15 });
+  s2.post({ action: 'send', secret: 'A', config, start: '2026-11-23', end: '2026-11-29', entries: { '2026-11-29': entry } });
+  s2.post({ action: 'send', secret: 'A', config, start: '2026-11-16', end: '2026-11-22' });
+  s2.clock.hour = 21; s2.hourly();
+  assertEquals(s2.sent.length, 2, 'does not re-send this week');
+});
+
+Deno.test('send validates date range and therapist email; push-subscribe validates https endpoint', () => {
+  const s = bootServer();
+  assertEquals(s.post({ action: 'send', secret: 'A', config, start: 'bad', end: '2026-11-29' }).ok, false);
+  assertEquals(s.post({ action: 'send', secret: 'A', config, start: '2026-11-29', end: '2026-11-23' }).ok, false);
+  assertEquals(s.post({ action: 'send', secret: 'A', config: { ...config, therapistEmail: 'bad@email' }, start: '2026-11-23', end: '2026-11-29' }).ok, false);
+  assertEquals(s.post({ action: 'push-subscribe', secret: 'A', config, push: { subscription: { endpoint: 'http://insecure.example/1' }, vapid: { publicKey: 'k', d: 'd' } } }).ok, false);
+  assertEquals(s.post({ action: 'push-subscribe', secret: 'A', config, push: { subscription: { endpoint: 'https://push.example/1' }, vapid: { publicKey: 123, d: 'd' } } }).ok, false);
+});
+
+Deno.test('failed email reminder retries the next hour instead of giving up for the day', () => {
+  const s = bootServer({ date: '2026-11-25', hour: 20 });
+  s.post({ action: 'sync', secret: 'A', config: { ...config, autoSend: false, remindHour: '20', appUrl: 'javascript:alert(1)' } });
+  s.setMailError('Temporary outage');
+  s.hourly();
+  assertEquals(s.sent.length, 0);
+  s.setMailError(null);
+  s.clock.hour = 21; s.hourly();
+  assertEquals(s.sent.length, 1, 'retried next hour');
+  assert(!s.sent[0].htmlBody.includes('javascript:'), 'non-http appUrl is ignored');
+});
+
+Deno.test('script lock prevents overlapping runs and always releases even on error', () => {
+  const s = bootServer({ date: '2026-11-29', hour: 21 });
+  s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-29': entry } });
+  assertEquals(s.lock.acquires, s.lock.releases);
+
+  s.setMailError('Boom');
+  const failed = s.post({ action: 'test', secret: 'A', config });
+  assertEquals(failed.ok, false);
+  assertEquals(s.lock.acquires, s.lock.releases, 'lock released after thrown error');
+  s.setMailError(null);
+
+  s.setLockBusy(true);
+  assertEquals(s.post({ action: 'sync', secret: 'A', config }).ok, false, 'doPost refuses while locked');
+  s.hourly();
+  assertEquals(s.sent.length, 0, 'hourly skips quietly while locked');
+  s.setLockBusy(false);
+  s.hourly();
+  assertEquals(s.sent.length, 1, 'hourly succeeds once lock is free');
+});
+
+Deno.test('storage quota error prunes older entries down to 60 days and retries the save', () => {
+  const s = bootServer({ date: '2026-11-29', hour: 9 });
+  s.post({ action: 'sync', secret: 'A', config, entries: { '2026-08-01': entry, '2026-11-15': entry } });
+  assert(s.props.has('e:2026-08-01'), '120 days old is normally kept (<200 days)');
+  s.setQuotaOnce(true);
+  const r = s.post({ action: 'sync', secret: 'A', config, entries: { '2026-11-29': entry } });
+  assertEquals(r.ok, true);
+  assert(!s.props.has('e:2026-08-01'), 'entries older than 60 days pruned to free space');
+  assert(s.props.has('e:2026-11-15'), 'recent entries kept');
+  assert(s.props.has('e:2026-11-29'), 'new entry saved on retry');
+});

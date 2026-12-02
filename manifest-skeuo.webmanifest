@@ -2,7 +2,7 @@
   "name": "Diary Card",
   "short_name": "Diary Card",
   "description": "A simple daily DBT/ACT skills diary card.",
-  "start_url": "./",
+  "start_url": "./?look=skeuo",
   "scope": "./",
   "display": "standalone",
   "background_color": "#fbf6e3",

@@ -9,7 +9,7 @@
  */
 // Offline support, update flow, and reminder notifications.
 // CACHE is stamped by `deno task build` from the files' contents, so every change triggers an update.
-var CACHE = 'diary-card-d9f63885d3';
+var CACHE = 'diary-card-30758cec24';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'report.js', 'manifest.webmanifest', 'manifest-skeuo.webmanifest', 'icons/icon.svg', 'icons/icon-skeuo.svg', 'icons/apple-touch-icon.png', 'icons/apple-touch-icon-skeuo.png', 'icons/icon-skeuo-192.png', 'icons/icon-skeuo-512.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 // Install: download a fresh copy of every file. Wait (no skipWaiting) so the app can offer "Update".
@@ -21,7 +21,7 @@ self.addEventListener('install', function (e) {
 
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(keys.filter(function (k) { return k.indexOf('diary-card-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 
@@ -36,8 +36,8 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   // Opening the app (?look=skeuo and the like) is served from the cached page; offline, any page falls back to it.
   var nav = e.request.mode === 'navigate';
-  e.respondWith(caches.match(e.request, { ignoreSearch: nav }).then(function (hit) {
-    return hit || fetch(e.request).catch(function (err) { return nav ? caches.match('./') : Promise.reject(err); });
+  e.respondWith(caches.match(e.request, { cacheName: CACHE, ignoreSearch: nav }).then(function (hit) {
+    return hit || fetch(e.request).catch(function (err) { return nav ? caches.match('./', { cacheName: CACHE }) : Promise.reject(err); });
   }));
 });
 
@@ -78,7 +78,10 @@ self.addEventListener('push', function (e) {
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-    for (var i = 0; i < list.length; i++) if ('focus' in list[i]) return list[i].focus();
+    var scope = (self.registration && self.registration.scope) || '';
+    for (var i = 0; i < list.length; i++) {
+      if ('focus' in list[i] && (!scope || !list[i].url || list[i].url.indexOf(scope) === 0)) return list[i].focus();
+    }
     return self.clients.openWindow('./');
   }));
 });
